@@ -9,6 +9,10 @@ import {
   Clock,
   Activity,
   TrendingUp,
+  Briefcase,
+  Moon,
+  Dumbbell,
+  ShieldAlert,
 } from 'lucide-react';
 import { useSync } from '../context/SyncContext';
 import {
@@ -21,14 +25,50 @@ import {
   getControlTone,
   getSkillTone,
 } from '../data/workoutTrackingTypes';
+import { CalendarDayLog, getDaySymptoms } from './WorkoutCalendarView';
+
+const STORAGE_CALENDAR_KEY = 'planche_calendar_logs';
 
 const getEntryKey = (log: LogEntry, idx: number): string => {
   return log.id || `${log.date}_${log.workoutName || 'workout'}_${idx}`;
 };
 
+const getYearMonthKey = (dateStr?: string): string => {
+  if (!dateStr) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return dateStr.slice(0, 7);
+  }
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) {
+    return dateStr.length >= 7 ? dateStr.slice(0, 7) : '';
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const formatYearMonthLabel = (ym: string): string => {
+  if (ym === 'all') return 'All Months';
+  const [yStr, mStr] = ym.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!y || !m) return ym;
+  const d = new Date(y, m - 1, 1);
+  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+};
+
+const formatDurationTotal = (totalMinutes: number): string => {
+  if (totalMinutes <= 0) return '0 min';
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hrs === 0) return `${mins} min`;
+  if (mins === 0) return `${hrs}h`;
+  return `${hrs}h ${mins}m`;
+};
+
 export const WorkoutLogHistory: React.FC = () => {
   const { clearWorkoutHistoryInCloud } = useSync();
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [calendarLogs, setCalendarLogs] = useState<Record<string, CalendarDayLog>>({});
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     try {
@@ -51,35 +91,63 @@ export const WorkoutLogHistory: React.FC = () => {
       const saved = localStorage.getItem('planche_workout_history');
       if (!saved) {
         setLogs([]);
-        return;
-      }
-      try {
-        const parsed: LogEntry[] = JSON.parse(saved);
-        if (!Array.isArray(parsed)) {
-          setLogs([]);
-          return;
-        }
-        // Deduplicate by id while preserving order, then sort newest-first
-        const seenIds = new Set<string>();
-        const deduped = parsed.filter((item) => {
-          if (!item) return false;
-          if (item.id) {
-            if (seenIds.has(item.id)) return false;
-            seenIds.add(item.id);
+      } else {
+        try {
+          const parsed: LogEntry[] = JSON.parse(saved);
+          if (!Array.isArray(parsed)) {
+            setLogs([]);
+          } else {
+            // Deduplicate by id while preserving order, then sort newest-first
+            const seenIds = new Set<string>();
+            const deduped = parsed.filter((item) => {
+              if (!item) return false;
+              if (item.id) {
+                if (seenIds.has(item.id)) return false;
+                seenIds.add(item.id);
+              }
+              return true;
+            });
+            deduped.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+            setLogs(deduped);
           }
-          return true;
-        });
-        deduped.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-        setLogs(deduped);
-      } catch {
-        setLogs([]);
+        } catch {
+          setLogs([]);
+        }
       }
     };
 
-    loadLogs();
-    window.addEventListener('planche_history_updated', loadLogs);
+    const loadCalendarLogs = () => {
+      try {
+        const rawCal = localStorage.getItem(STORAGE_CALENDAR_KEY);
+        if (!rawCal) {
+          setCalendarLogs({});
+          return;
+        }
+        const parsed = JSON.parse(rawCal);
+        if (parsed && typeof parsed === 'object') {
+          setCalendarLogs(parsed);
+        } else {
+          setCalendarLogs({});
+        }
+      } catch {
+        setCalendarLogs({});
+      }
+    };
+
+    const refreshAll = () => {
+      loadLogs();
+      loadCalendarLogs();
+    };
+
+    refreshAll();
+
+    window.addEventListener('planche_history_updated', refreshAll);
+    window.addEventListener('planche_calendar_updated', refreshAll);
+    window.addEventListener('storage', refreshAll);
     return () => {
-      window.removeEventListener('planche_history_updated', loadLogs);
+      window.removeEventListener('planche_history_updated', refreshAll);
+      window.removeEventListener('planche_calendar_updated', refreshAll);
+      window.removeEventListener('storage', refreshAll);
     };
   }, []);
 
@@ -103,6 +171,15 @@ export const WorkoutLogHistory: React.FC = () => {
 
   const formatDate = (isoString: string) => {
     try {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(isoString)) {
+        const [y, m, d] = isoString.split('-').map(Number);
+        return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
+      }
       const d = new Date(isoString);
       return d.toLocaleDateString(undefined, {
         weekday: 'short',
@@ -115,41 +192,165 @@ export const WorkoutLogHistory: React.FC = () => {
     }
   };
 
-  // Historical insights derived strictly from recorded fields
+  // Build dropdown options from all months in workout logs, calendar logs, plus rolling 12 months
+  const currentMonthKey = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }, []);
+
+  const monthOptions = useMemo(() => {
+    const monthSet = new Set<string>();
+
+    // Always include current month and prior 11 months so any recent month can be inspected
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      monthSet.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
+
+    logs.forEach((l) => {
+      const ym = getYearMonthKey(l.date);
+      if (ym) monthSet.add(ym);
+    });
+
+    Object.keys(calendarLogs).forEach((dateKey) => {
+      const ym = getYearMonthKey(dateKey);
+      if (ym) monthSet.add(ym);
+    });
+
+    return Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+  }, [logs, calendarLogs]);
+
+  // Filter workout sessions by selected month
+  const filteredLogs = useMemo(() => {
+    if (selectedMonth === 'all') return logs;
+    return logs.filter((l) => getYearMonthKey(l.date) === selectedMonth);
+  }, [logs, selectedMonth]);
+
+  // Calculate Sessions Total, Work Total, Rest Total, Symptom Events, Sets & Duration for selected month
+  const periodTotals = useMemo(() => {
+    const sessionsTotal = filteredLogs.length;
+    const totalCompletedSets = filteredLogs.reduce(
+      (sum, l) => sum + (Number(l.completedSets) || 0),
+      0
+    );
+    const totalPrescribedSets = filteredLogs.reduce(
+      (sum, l) => sum + (Number(l.totalSets) || 0),
+      0
+    );
+    const totalDurationMinutes = filteredLogs.reduce(
+      (sum, l) => sum + (Number(l.durationMinutes) || 0),
+      0
+    );
+
+    let workDays = 0;
+    let totalWorkHours = 0;
+    let restDays = 0;
+    let fullRestDays = 0;
+    let activeRecoveryDays = 0;
+    let fndAttacks = 0;
+    const activeLoggedDates = new Set<string>();
+
+    filteredLogs.forEach((l) => {
+      if (l.date) {
+        const dayKey =
+          l.date.length === 10
+            ? l.date
+            : (() => {
+                const d = new Date(l.date);
+                return Number.isNaN(d.getTime())
+                  ? ''
+                  : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+                      d.getDate()
+                    ).padStart(2, '0')}`;
+              })();
+        if (dayKey) activeLoggedDates.add(dayKey);
+      }
+    });
+
+    Object.entries(calendarLogs).forEach(([dateKey, calLog]) => {
+      if (!calLog) return;
+      if (selectedMonth !== 'all' && getYearMonthKey(dateKey) !== selectedMonth) return;
+
+      let touched = false;
+
+      if (calLog.workDetails || calLog.isWorkDay || calLog.type === 'work') {
+        workDays += 1;
+        totalWorkHours += Number(calLog.workDetails?.hoursWorked || 8);
+        touched = true;
+      }
+
+      if (calLog.restDetails || calLog.type === 'rest' || calLog.hasRest) {
+        restDays += 1;
+        if (calLog.restDetails?.restType === 'Full Rest') {
+          fullRestDays += 1;
+        } else if (calLog.restDetails?.restType) {
+          activeRecoveryDays += 1;
+        }
+        touched = true;
+      }
+
+      const symptoms = getDaySymptoms(calLog);
+      if (symptoms.length > 0) {
+        fndAttacks += symptoms.length;
+        touched = true;
+      }
+
+      if (touched || calLog.hasWorkout || calLog.workoutDetails || (calLog.workoutList?.length ?? 0) > 0) {
+        activeLoggedDates.add(dateKey);
+      }
+    });
+
+    return {
+      sessionsTotal,
+      totalCompletedSets,
+      totalPrescribedSets,
+      totalDurationMinutes,
+      workDays,
+      totalWorkHours,
+      restDays,
+      fullRestDays,
+      activeRecoveryDays,
+      fndAttacks,
+      loggedDaysCount: activeLoggedDates.size,
+    };
+  }, [filteredLogs, calendarLogs, selectedMonth]);
+
+  // Historical insights derived strictly from recorded fields within the selected month
   const insights = useMemo(() => {
-    const ratedPerf = logs.filter((l) => Boolean(l.sessionPerformance));
+    const ratedPerf = filteredLogs.filter((l) => Boolean(l.sessionPerformance));
     const goodCount = ratedPerf.filter((l) => l.sessionPerformance === 'Good').length;
     const avgCount = ratedPerf.filter((l) => l.sessionPerformance === 'Average').length;
     const poorCount = ratedPerf.filter((l) => l.sessionPerformance === 'Poor').length;
 
-    const ratedFatigue = logs.filter((l) => Boolean(l.physicalFatigue));
+    const ratedFatigue = filteredLogs.filter((l) => Boolean(l.physicalFatigue));
     const lowFatigueCount = ratedFatigue.filter((l) => l.physicalFatigue === 'Low').length;
     const medFatigueCount = ratedFatigue.filter((l) => l.physicalFatigue === 'Medium').length;
     const highFatigueCount = ratedFatigue.filter((l) => l.physicalFatigue === 'High').length;
 
-    const lowFatigueGood = logs.filter(
+    const lowFatigueGood = filteredLogs.filter(
       (l) => l.physicalFatigue === 'Low' && l.sessionPerformance === 'Good'
     ).length;
-    const lowFatigueBoth = logs.filter(
+    const lowFatigueBoth = filteredLogs.filter(
       (l) => l.physicalFatigue === 'Low' && Boolean(l.sessionPerformance)
     ).length;
-    const elevatedFatigueGood = logs.filter(
+    const elevatedFatigueGood = filteredLogs.filter(
       (l) =>
         (l.physicalFatigue === 'Medium' || l.physicalFatigue === 'High') &&
         l.sessionPerformance === 'Good'
     ).length;
-    const elevatedFatigueBoth = logs.filter(
+    const elevatedFatigueBoth = filteredLogs.filter(
       (l) =>
         (l.physicalFatigue === 'Medium' || l.physicalFatigue === 'High') &&
         Boolean(l.sessionPerformance)
     ).length;
 
-    const ratedSkills = logs.filter((l) => Boolean(l.skillPerformance));
+    const ratedSkills = filteredLogs.filter((l) => Boolean(l.skillPerformance));
     const skillAffectedCount = ratedSkills.filter(
       (l) => l.skillPerformance === 'Reduced' || l.skillPerformance === 'Unable'
     ).length;
 
-    const ratedControl = logs.filter((l) => Boolean(l.neuromuscularControl));
+    const ratedControl = filteredLogs.filter((l) => Boolean(l.neuromuscularControl));
     const controlAffectedCount = ratedControl.filter(
       (l) =>
         l.neuromuscularControl === 'Reduced' || l.neuromuscularControl === 'Severely Impaired'
@@ -159,7 +360,7 @@ export const WorkoutLogHistory: React.FC = () => {
     let sessionsWithSymptoms = 0;
     let sessionsNoSymptoms = 0;
 
-    logs.forEach((l) => {
+    filteredLogs.forEach((l) => {
       if (!Array.isArray(l.symptoms) || l.symptoms.length === 0) return;
       const specific = l.symptoms.filter((s) => s !== NO_UNUSUAL_SYMPTOMS_TAG);
       if (specific.length > 0) {
@@ -206,7 +407,7 @@ export const WorkoutLogHistory: React.FC = () => {
       sessionsNoSymptoms,
       topSymptoms,
     };
-  }, [logs]);
+  }, [filteredLogs]);
 
   return (
     <div
@@ -229,17 +430,19 @@ export const WorkoutLogHistory: React.FC = () => {
             <h2 className="text-xl font-bold text-slate-900 tracking-tight group-hover:text-blue-600 transition-colors">
               Workout Session History
             </h2>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-              {logs.length} {logs.length === 1 ? 'Session' : 'Sessions'}
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 tabular-nums">
+              {selectedMonth === 'all'
+                ? `${logs.length} ${logs.length === 1 ? 'Session' : 'Sessions'}`
+                : `${filteredLogs.length} / ${logs.length} ${logs.length === 1 ? 'Session' : 'Sessions'}`}
             </span>
             {isCollapsed && (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-500">
                 Collapsed
               </span>
             )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Click any session to inspect performance, fatigue, neuromuscular control, symptoms, and notes.
+            Filter by month to review calculated session, work, and rest totals, or click any session for details.
           </p>
         </div>
 
@@ -315,13 +518,141 @@ export const WorkoutLogHistory: React.FC = () => {
 
       {/* Expanded History Content */}
       {!isCollapsed && (
-        <>
-          {logs.length === 0 ? (
+        <div className="space-y-4">
+          {/* Month Dropdown Filter Bar & Calculated Period Totals */}
+          <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-blue-600 shrink-0" />
+                <label
+                  htmlFor="history-month-select"
+                  className="text-xs font-bold text-slate-800 uppercase tracking-wider"
+                >
+                  Month Filter:
+                </label>
+                <select
+                  id="history-month-select"
+                  aria-label="Filter workout history by month"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer"
+                >
+                  <option value="all">All Months (All Time)</option>
+                  {monthOptions.map((ym) => (
+                    <option key={ym} value={ym}>
+                      {formatYearMonthLabel(ym)}
+                      {ym === currentMonthKey ? ' (Current)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {selectedMonth !== currentMonthKey && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonth(currentMonthKey)}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
+                  >
+                    This Month
+                  </button>
+                )}
+                {selectedMonth !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMonth('all')}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Show All
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Calculated Totals Grid (Sessions, Work, Rest, Symptoms & Active Days) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="bg-white rounded-lg p-3 border border-slate-200/80">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Sessions Total</span>
+                  <Dumbbell className="w-3.5 h-3.5 text-blue-600" />
+                </div>
+                <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                  {periodTotals.sessionsTotal}{' '}
+                  <span className="text-xs font-medium text-slate-500">
+                    {periodTotals.sessionsTotal === 1 ? 'session' : 'sessions'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                  {periodTotals.totalCompletedSets}/{periodTotals.totalPrescribedSets} sets ·{' '}
+                  {formatDurationTotal(periodTotals.totalDurationMinutes)}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-lg p-3 border border-slate-200/80">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Work Total</span>
+                  <Briefcase className="w-3.5 h-3.5 text-amber-600" />
+                </div>
+                <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                  {periodTotals.workDays}{' '}
+                  <span className="text-xs font-medium text-slate-500">
+                    {periodTotals.workDays === 1 ? 'shift' : 'shifts'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                  {periodTotals.totalWorkHours} hrs worked total
+                </div>
+              </div>
+
+              <div className="bg-white rounded-lg p-3 border border-slate-200/80">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Rest Total</span>
+                  <Moon className="w-3.5 h-3.5 text-emerald-600" />
+                </div>
+                <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                  {periodTotals.restDays}{' '}
+                  <span className="text-xs font-medium text-slate-500">
+                    {periodTotals.restDays === 1 ? 'day' : 'days'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                  {periodTotals.fullRestDays > 0 || periodTotals.activeRecoveryDays > 0
+                    ? `${periodTotals.fullRestDays} Full · ${periodTotals.activeRecoveryDays} Active/Mobility`
+                    : 'Recovery days logged'}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-lg p-3 border border-slate-200/80">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Symptoms &amp; Activity</span>
+                  <ShieldAlert className="w-3.5 h-3.5 text-violet-600" />
+                </div>
+                <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                  {periodTotals.loggedDaysCount}{' '}
+                  <span className="text-xs font-medium text-slate-500">
+                    {periodTotals.loggedDaysCount === 1 ? 'logged day' : 'logged days'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                  {periodTotals.fndAttacks}{' '}
+                  {periodTotals.fndAttacks === 1 ? 'FND / symptom event' : 'FND / symptom events'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {filteredLogs.length === 0 ? (
             <div className="p-8 text-center rounded-xl bg-slate-50 border border-slate-100 text-slate-500 text-xs">
               <Calendar className="w-8 h-8 text-slate-400 mx-auto mb-2 stroke-1" />
-              <p className="font-semibold text-slate-700">No logged workouts yet.</p>
+              <p className="font-semibold text-slate-700">
+                {selectedMonth === 'all'
+                  ? 'No logged workouts yet.'
+                  : `No workout sessions logged in ${formatYearMonthLabel(selectedMonth)}.`}
+              </p>
               <p className="text-slate-400 mt-1">
-                Log a workout on the calendar or finish a Live Session to track your progress, fatigue, and patterns here.
+                {selectedMonth === 'all'
+                  ? 'Log a workout on the calendar or finish a Live Session to track your progress, fatigue, and patterns here.'
+                  : 'Calendar work, rest, and symptom totals for this month still appear above, or switch back to All Months.'}
               </p>
             </div>
           ) : (
@@ -422,7 +753,7 @@ export const WorkoutLogHistory: React.FC = () => {
 
               {/* Compact Expandable Workout History List */}
               <div className="space-y-2.5">
-                {logs.map((log, idx) => {
+                {filteredLogs.map((log, idx) => {
                   const key = getEntryKey(log, idx);
                   const isExpanded = Boolean(expandedKeys[key]);
                   const perfTone = getPerformanceTone(log.sessionPerformance);
@@ -679,7 +1010,7 @@ export const WorkoutLogHistory: React.FC = () => {
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );
