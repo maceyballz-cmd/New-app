@@ -917,6 +917,13 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           if (docSnap.exists()) {
             const metaData = docSnap.data();
+            if (typeof metaData?.startDate === 'string' && metaData.startDate.length > 0) {
+              const currentData = getStoredTransformationData();
+              if (metaData.startDate !== currentData.startDate) {
+                saveStoredTransformationData(metaData.startDate, currentData.entries);
+                window.dispatchEvent(new Event('planche_transformation_updated'));
+              }
+            }
             if (metaData?.unitMode) {
               const parsedUnit = parseMeasureUnitFromMode(metaData.unitMode);
               if (parsedUnit !== getStoredMeasureUnit()) {

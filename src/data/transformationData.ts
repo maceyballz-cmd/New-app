@@ -113,6 +113,37 @@ export function calculateDateForWeekDay(
   }
 }
 
+export function findWeekAndDayForDate(
+  startDateStr: string,
+  targetDate: Date = new Date()
+): { weekNumber: number; dayIdx: number; inSchedule: boolean } {
+  try {
+    const [y, m, d] = startDateStr.split('-').map(Number);
+    const start = new Date(y, m - 1, d);
+    const targetMidnight = new Date(
+      targetDate.getFullYear(),
+      targetDate.getMonth(),
+      targetDate.getDate()
+    );
+    const diffDays = Math.floor(
+      (targetMidnight.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
+    );
+    if (diffDays >= 0 && diffDays < 13 * 7) {
+      return {
+        weekNumber: Math.floor(diffDays / 7),
+        dayIdx: diffDays % 7,
+        inSchedule: true,
+      };
+    }
+    if (diffDays < 0) {
+      return { weekNumber: 0, dayIdx: 0, inSchedule: false };
+    }
+    return { weekNumber: 12, dayIdx: 6, inSchedule: false };
+  } catch {
+    return { weekNumber: 0, dayIdx: 0, inSchedule: false };
+  }
+}
+
 export interface SevenDayAverageStats {
   avg: number | null;
   count: number;
