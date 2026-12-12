@@ -7,6 +7,24 @@ import {
   getStoredRoadmapPathFocus,
   saveStoredRoadmapPathFocus,
 } from '../data/programData';
+import {
+  RoadmapGoal,
+  NextStepDirective,
+  NextStepsHeaderData,
+  DEFAULT_ROADMAP_GOALS,
+  DEFAULT_NEXT_STEP_DIRECTIVES,
+  getDefaultNextStepsHeader,
+  getStoredRoadmapSteps,
+  saveStoredRoadmapSteps,
+  getStoredActiveStepId,
+  saveStoredActiveStepId,
+  getStoredRoadmapGoals,
+  saveStoredRoadmapGoals,
+  getStoredNextStepDirectives,
+  saveStoredNextStepDirectives,
+  getStoredNextStepsHeader,
+  saveStoredNextStepsHeader,
+} from '../data/roadmapData';
 import { useSync } from '../context/SyncContext';
 import {
   Target,
@@ -44,276 +62,28 @@ interface ProgressionRoadmapProps {
     tab: 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation'
   ) => void;
   onStartSession?: () => void;
+  requestedSubTab?: { tab: RoadmapSubTab; key: number } | null;
 }
 
 export type RoadmapSubTab = 'path' | 'goals' | 'next-steps';
-
-export interface RoadmapGoal {
-  id: string;
-  category: 'isometric' | 'hspu' | 'tendon' | 'mobility' | 'custom';
-  categoryLabel: string;
-  title: string;
-  targetMetric: string;
-  timeline: string;
-  status: 'pending' | 'in_progress' | 'completed';
-  notes?: string;
-  isCustom?: boolean;
-}
-
-export interface NextStepDirective {
-  id: number;
-  title: string;
-  description: string;
-}
-
-export interface NextStepsHeaderData {
-  timelineTag: string;
-  protocolBadge: string;
-  title: string;
-  description: string;
-  metric1Label: string;
-  metric1Value: string;
-  metric2Label: string;
-  metric2Value: string;
-  metric3Label: string;
-  metric3Value: string;
-  metric4Label: string;
-  metric4Value: string;
-  isCustomized?: boolean;
-}
-
-const DEFAULT_ROADMAP_GOALS: RoadmapGoal[] = [
-  // 1. Straight-Arm Isometric Holds
-  {
-    id: 'goal-tuck-15s',
-    category: 'isometric',
-    categoryLabel: 'Straight-Arm Isometric',
-    title: '15s Flat Tuck Planche Hold',
-    targetMetric: '15s hold, 100% elbow lockout',
-    timeline: 'Foundation (Month 1–2)',
-    status: 'completed',
-    notes: 'Established solid scapular protraction and posterior pelvic tilt.',
-  },
-  {
-    id: 'goal-adv-tuck-10s',
-    category: 'isometric',
-    categoryLabel: 'Straight-Arm Isometric',
-    title: '10s Advanced Tuck Planche',
-    targetMetric: '10–12s hold, 90° hip angle, flat back',
-    timeline: 'Level 2 (Month 2–4)',
-    status: 'completed',
-    notes: 'Back parallel to ground without sag.',
-  },
-  {
-    id: 'goal-frog-8s',
-    category: 'isometric',
-    categoryLabel: 'Straight-Arm Isometric',
-    title: '8s Frog Planche with Raised Legs',
-    targetMetric: '8s continuous hold, arms decoupled from knees',
-    timeline: 'Level 3 · Current Target',
-    status: 'in_progress',
-    notes: 'Primary working step. Currently training at 4–5s submax working sets.',
-  },
-  {
-    id: 'goal-piked-straddle-6s',
-    category: 'isometric',
-    categoryLabel: 'Straight-Arm Isometric',
-    title: '6s Piked Straddle Planche Hold',
-    targetMetric: '6s hold, wide straddle, locked elbows',
-    timeline: 'Level 4 (Month 5–7)',
-    status: 'pending',
-    notes: 'Wide leg abduction shortens the forward torque lever arm.',
-  },
-  {
-    id: 'goal-band-straddle-8s',
-    category: 'isometric',
-    categoryLabel: 'Straight-Arm Isometric',
-    title: '8s Band-Assisted Flat Straddle Planche',
-    targetMetric: '8s hold with 10–15mm light band across hips',
-    timeline: 'Level 5 (Month 7–9)',
-    status: 'pending',
-    notes: 'Allows true horizontal neural alignment with 5–8 kg reduction.',
-  },
-  {
-    id: 'goal-full-straddle-5s',
-    category: 'isometric',
-    categoryLabel: 'Straight-Arm Isometric',
-    title: '5s Full Unassisted Straddle Planche',
-    targetMetric: '5+ seconds unbroken clean horizontal hold',
-    timeline: 'Mastery Achievement (Month 9–12)',
-    status: 'pending',
-    notes: 'Hips, shoulders, and heels dead level on the horizontal plane.',
-  },
-
-  // 2. HSPU & Dynamic Pressing
-  {
-    id: 'goal-pseudo-15r',
-    category: 'hspu',
-    categoryLabel: 'Bent-Arm Pressing (HSPU)',
-    title: '15 Full-Range Pseudo Planche Push-Ups',
-    targetMetric: '15 reps with hands at hip line, forward lean held',
-    timeline: 'Strength Base (Month 1–3)',
-    status: 'completed',
-    notes: 'Chest touches ground, elbows stay tucked at 45° angle.',
-  },
-  {
-    id: 'goal-elevated-pike-8r',
-    category: 'hspu',
-    categoryLabel: 'Bent-Arm Pressing (HSPU)',
-    title: '8 Elevated Box Deficit Pike Push-Ups',
-    targetMetric: '8 reps with feet on 20-inch box, head below hands',
-    timeline: 'Intermediate Overhead (Month 3–5)',
-    status: 'in_progress',
-    notes: 'Simulates 80% bodyweight vertical overhead pressing power.',
-  },
-  {
-    id: 'goal-wall-hspu-5r',
-    category: 'hspu',
-    categoryLabel: 'Bent-Arm Pressing (HSPU)',
-    title: '5 Strict Chest-to-Wall Handstand Push-Ups',
-    targetMetric: '5 strict reps with head touching floor cleanly',
-    timeline: 'Advanced Overhead (Month 5–8)',
-    status: 'pending',
-    notes: 'Zero arching or spinal hyperextension; hollow body form.',
-  },
-  {
-    id: 'goal-freestanding-hspu-1r',
-    category: 'hspu',
-    categoryLabel: 'Bent-Arm Pressing (HSPU)',
-    title: '1 Clean Freestanding Handstand Push-Up',
-    targetMetric: '1 full ROM rep without wall assistance',
-    timeline: 'Mastery (Month 8–12)',
-    status: 'pending',
-    notes: 'Combines inverted vestibular balance with peak shoulder power.',
-  },
-
-  // 3. Tendon & Joint Conditioning
-  {
-    id: 'goal-knuckle-lifts-12r',
-    category: 'tendon',
-    categoryLabel: 'Tendon & Joint Resilience',
-    title: '12 Bodyweight First-Knuckle Palm Lifts',
-    targetMetric: '12 full lifts in quadruped with shoulders forward',
-    timeline: 'Injury Prevention',
-    status: 'completed',
-    notes: 'Strengthens finger flexor retinaculum against wrist hyperextension.',
-  },
-  {
-    id: 'goal-planche-lean-45deg',
-    category: 'tendon',
-    categoryLabel: 'Tendon & Joint Resilience',
-    title: '45° Forward Planche Lean without Wrist Discomfort',
-    targetMetric: '15s hold at 45° angle with taped floor mark',
-    timeline: 'Structural Loading',
-    status: 'in_progress',
-    notes: 'Progressive centimeters of forward lean overloaded consistently.',
-  },
-  {
-    id: 'goal-infraspinatus-rotations',
-    category: 'tendon',
-    categoryLabel: 'Tendon & Joint Resilience',
-    title: 'DB Towel-Roll Infraspinatus Rotations (5kg × 10 reps)',
-    targetMetric: '5kg dumbbell, towel glued against ribs',
-    timeline: 'Rotator Cuff Health',
-    status: 'in_progress',
-    notes: 'Reinforces subscapularis and posterior cuff against impingement.',
-  },
-  {
-    id: 'goal-german-hang-30s',
-    category: 'tendon',
-    categoryLabel: 'Tendon & Joint Resilience',
-    title: '30s German Hang for Distal Biceps Tendon',
-    targetMetric: '30s passive hanging shoulder extension stretch',
-    timeline: 'Connective Tissue Health',
-    status: 'pending',
-    notes: 'Prevents acute strain on long head of biceps brachii.',
-  },
-
-  // 4. Active Mobility & Compression
-  {
-    id: 'goal-pancake-chest-floor',
-    category: 'mobility',
-    categoryLabel: 'Active Mobility & Compression',
-    title: 'Middle Split Straddle Pancake (Chest to Floor)',
-    targetMetric: 'Flat chest contact in seated straddle',
-    timeline: 'Lever Arm Reduction',
-    status: 'pending',
-    notes: 'A wider straddle shortens torque by up to 25%, making the hold easier.',
-  },
-  {
-    id: 'goal-shoulder-flexion-180',
-    category: 'mobility',
-    categoryLabel: 'Active Mobility & Compression',
-    title: '180° Full Overhead Shoulder Flexion (Dead Hang)',
-    targetMetric: 'Full passive lat & pec minor length',
-    timeline: 'Overhead Alignment',
-    status: 'completed',
-    notes: 'Ensures stackable joint alignment for HSPU lockouts.',
-  },
-];
-
-const DEFAULT_NEXT_STEP_DIRECTIVES: NextStepDirective[] = [
-  {
-    id: 1,
-    title: 'Strict Submaximal TUT Accumulation',
-    description:
-      'Never test max holds during your 50–60% submax sessions. Perform 4–5 sets of exactly 4–5 seconds of Frog Planche with raised legs, stopping with 2–3 seconds in reserve. This allows high weekly frequency without tendon micro-tears.',
-  },
-  {
-    id: 2,
-    title: 'Measurable Forward Lean Overload',
-    description:
-      'On Planche Leans and Dumbbell Leans, align your toes against a tile line or floor tape mark. Every 2 weeks, advance your forward lean by exactly 1 cm. Progressive overload in calisthenics is measured in forward centimeters, not guessed.',
-  },
-  {
-    id: 3,
-    title: 'Mandatory Rotator Cuff & Wrist Flossing',
-    description:
-      'Always execute the Phase 1 warm-up protocol: Infraspinatus towel-roll rotations, first-knuckle palm lifts, and straight-arm band protraction. These 5 minutes fortify your distal biceps tendon and eliminate anterior shoulder pinching.',
-  },
-  {
-    id: 4,
-    title: 'Graduation Test Day Every 3–4 Weeks',
-    description:
-      'Switch the protocol on the Dashboard to "100% Max Intensity" once every 3–4 weeks. Test an unbroken maximum hold. Once you register 8 continuous seconds with zero elbow micro-bend, graduate to Step 4 (Piked Straddle Planche).',
-  },
-];
-
-const STORAGE_GOALS_KEY = 'planche_roadmap_goals_v3';
-const STORAGE_CURRENT_STEP_KEY = 'planche_roadmap_active_step_v3';
-const STORAGE_STEPS_KEY = 'planche_roadmap_steps_v3';
-const STORAGE_DIRECTIVES_KEY = 'planche_roadmap_directives_v3';
-const STORAGE_NEXT_STEPS_HEADER_KEY = 'planche_roadmap_next_steps_header_v3';
-
-const getDefaultNextStepsHeader = (
-  stepNum: number,
-  stepName?: string,
-  stepDesc?: string
-): NextStepsHeaderData => ({
-  timelineTag: 'Immediate Focus (Next 2–4 Weeks)',
-  protocolBadge: `Step ${stepNum} Protocol`,
-  title: `${stepName || 'Frog Planche with Raised Legs'} Graduation Protocol`,
-  description:
-    stepDesc ||
-    'You are currently in the submaximal working zone. Your straight-arm goal is to build neurological motor recruitment while completely decoupling the legs from the triceps without connective tissue inflammation.',
-  metric1Label: 'Current Working Sets',
-  metric1Value: '4–5s Holds',
-  metric2Label: 'Target Graduation',
-  metric2Value: '8s Unbroken',
-  metric3Label: 'Neural Rest',
-  metric3Value: '180s (3 Min)',
-  metric4Label: 'Active Roadmap Step',
-  metric4Value: `Step ${stepNum}`,
-  isCustomized: false,
-});
+export type { RoadmapGoal, NextStepDirective, NextStepsHeaderData };
 
 export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   onNavigateTab,
   onStartSession,
+  requestedSubTab,
 }) => {
-  const { saveRoadmapPathFocusToCloud } = useSync();
-  const [activeSubTab, setActiveSubTab] = useState<RoadmapSubTab>('path');
+  const { saveRoadmapPathFocusToCloud, saveRoadmapPlanDataToCloud } = useSync();
+  const [activeSubTab, setActiveSubTab] = useState<RoadmapSubTab>(
+    requestedSubTab?.tab || 'path'
+  );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (requestedSubTab?.tab) {
+      setActiveSubTab(requestedSubTab.tab);
+    }
+  }, [requestedSubTab]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -323,25 +93,11 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   // -------------------------------------------------------------
   // 1. STEPS (PROGRESSION PATH) STATE
   // -------------------------------------------------------------
-  const [steps, setSteps] = useState<ProgressionStep[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_STEPS_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return PROGRESSION_ROADMAP;
-  });
+  const [steps, setSteps] = useState<ProgressionStep[]>(() => getStoredRoadmapSteps());
 
-  const [activeStepId, setActiveStepId] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_CURRENT_STEP_KEY);
-      if (saved) return parseInt(saved, 10);
-    } catch {
-      // ignore
-    }
-    return getStoredRoadmapPathFocus(3).workingStepId;
-  });
+  const [activeStepId, setActiveStepId] = useState<number>(() =>
+    getStoredActiveStepId(getStoredRoadmapPathFocus(3).workingStepId)
+  );
 
   const [pathFocus, setPathFocus] = useState<RoadmapPathFocus>(() =>
     getStoredRoadmapPathFocus(activeStepId)
@@ -351,6 +107,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   const persistPathFocus = (next: RoadmapPathFocus, immediateCloud: boolean = false) => {
     setPathFocus(next);
     saveStoredRoadmapPathFocus(next);
+    window.dispatchEvent(new Event('planche_roadmap_focus_updated'));
     if (focusSyncTimerRef.current) {
       clearTimeout(focusSyncTimerRef.current);
       focusSyncTimerRef.current = null;
@@ -366,6 +123,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
   const selectWorkingStep = (stepNumber: number, toastMsg?: string) => {
     setActiveStepId(stepNumber);
+    saveStoredActiveStepId(stepNumber);
     const updated: RoadmapPathFocus = {
       ...pathFocus,
       workingStepId: stepNumber,
@@ -382,9 +140,18 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
       setPathFocus(latest);
       setActiveStepId(latest.workingStepId);
     };
+    const handleDataUpdated = () => {
+      setSteps(getStoredRoadmapSteps());
+      setActiveStepId(getStoredActiveStepId(getStoredRoadmapPathFocus(3).workingStepId));
+      setGoals(getStoredRoadmapGoals());
+      setDirectives(getStoredNextStepDirectives());
+      setCustomNextStepsHeader(getStoredNextStepsHeader());
+    };
     window.addEventListener('planche_roadmap_focus_updated', handleRemoteFocus);
+    window.addEventListener('planche_roadmap_data_updated', handleDataUpdated);
     return () => {
       window.removeEventListener('planche_roadmap_focus_updated', handleRemoteFocus);
+      window.removeEventListener('planche_roadmap_data_updated', handleDataUpdated);
       if (focusSyncTimerRef.current) clearTimeout(focusSyncTimerRef.current);
     };
   }, []);
@@ -416,19 +183,12 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
   const saveSteps = (updated: ProgressionStep[]) => {
     setSteps(updated);
-    try {
-      localStorage.setItem(STORAGE_STEPS_KEY, JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
+    saveStoredRoadmapSteps(updated);
+    void saveRoadmapPlanDataToCloud({ steps: updated });
   };
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_CURRENT_STEP_KEY, String(activeStepId));
-    } catch {
-      // ignore
-    }
+    saveStoredActiveStepId(activeStepId, false);
   }, [activeStepId]);
 
   // Step Editing Modals
@@ -577,15 +337,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   // -------------------------------------------------------------
   // 2. GOALS STATE & EDITING
   // -------------------------------------------------------------
-  const [goals, setGoals] = useState<RoadmapGoal[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_GOALS_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return DEFAULT_ROADMAP_GOALS;
-  });
+  const [goals, setGoals] = useState<RoadmapGoal[]>(() => getStoredRoadmapGoals());
 
   const [goalCategoryFilter, setGoalCategoryFilter] = useState<string>('all');
   const [editingGoal, setEditingGoal] = useState<RoadmapGoal | null>(null);
@@ -609,11 +361,8 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
   const saveGoals = (updated: RoadmapGoal[]) => {
     setGoals(updated);
-    try {
-      localStorage.setItem(STORAGE_GOALS_KEY, JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
+    saveStoredRoadmapGoals(updated);
+    void saveRoadmapPlanDataToCloud({ goals: updated });
   };
 
   const openEditGoalModal = (goal: RoadmapGoal) => {
@@ -750,15 +499,9 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   // -------------------------------------------------------------
   // 3. NEXT STEPS DIRECTIVES (EDITABLE)
   // -------------------------------------------------------------
-  const [directives, setDirectives] = useState<NextStepDirective[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_DIRECTIVES_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return DEFAULT_NEXT_STEP_DIRECTIVES;
-  });
+  const [directives, setDirectives] = useState<NextStepDirective[]>(() =>
+    getStoredNextStepDirectives()
+  );
 
   const [editingDirective, setEditingDirective] = useState<NextStepDirective | null>(null);
   const [directiveFormState, setDirectiveFormState] = useState<{ title: string; description: string }>({
@@ -768,11 +511,8 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
   const saveDirectives = (updated: NextStepDirective[]) => {
     setDirectives(updated);
-    try {
-      localStorage.setItem(STORAGE_DIRECTIVES_KEY, JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
+    saveStoredNextStepDirectives(updated);
+    void saveRoadmapPlanDataToCloud({ directives: updated });
   };
 
   const openEditDirectiveModal = (d: NextStepDirective) => {
@@ -807,15 +547,9 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   // -------------------------------------------------------------
   // 4. NEXT STEPS HEADER (EDITABLE)
   // -------------------------------------------------------------
-  const [customNextStepsHeader, setCustomNextStepsHeader] = useState<NextStepsHeaderData | null>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_NEXT_STEPS_HEADER_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return null;
-  });
+  const [customNextStepsHeader, setCustomNextStepsHeader] = useState<NextStepsHeaderData | null>(() =>
+    getStoredNextStepsHeader()
+  );
 
   const activeStepObj = steps.find((s) => s.step === activeStepId);
   const defaultNextStepsHeader = useMemo(
@@ -854,11 +588,8 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
       isCustomized: true,
     };
     setCustomNextStepsHeader(updated);
-    try {
-      localStorage.setItem(STORAGE_NEXT_STEPS_HEADER_KEY, JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
+    saveStoredNextStepsHeader(updated);
+    void saveRoadmapPlanDataToCloud({ nextStepsHeader: updated });
     sound.playSuccessChime();
     showToast('Next Steps header updated successfully!');
     setIsEditingNextStepsHeader(false);
@@ -866,11 +597,8 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
   const handleResetNextStepsHeader = () => {
     setCustomNextStepsHeader(null);
-    try {
-      localStorage.removeItem(STORAGE_NEXT_STEPS_HEADER_KEY);
-    } catch {
-      // ignore
-    }
+    saveStoredNextStepsHeader(null);
+    void saveRoadmapPlanDataToCloud({ nextStepsHeader: null });
     sound.playSuccessChime();
     showToast('Next Steps header restored to step defaults!');
     setIsEditingNextStepsHeader(false);

@@ -9,7 +9,8 @@ import { HeroOverview } from './components/HeroOverview';
 import { WorkoutSessionCompanion } from './components/WorkoutSessionCompanion';
 import { CheatSheetTable } from './components/CheatSheetTable';
 import { ExerciseDatabaseView } from './components/ExerciseDatabaseView';
-import { ProgressionRoadmap } from './components/ProgressionRoadmap';
+import { ProgressionRoadmap, RoadmapSubTab } from './components/ProgressionRoadmap';
+import { DashboardTacticalPlan } from './components/DashboardTacticalPlan';
 import { RpeCalculator } from './components/RpeCalculator';
 import { TransformationView } from './components/TransformationView';
 import { WorkoutLogHistory } from './components/WorkoutLogHistory';
@@ -86,6 +87,10 @@ function MainApp() {
   };
 
   const [selectedExerciseId, setSelectedExerciseId] = useState<string | undefined>(undefined);
+  const [requestedRoadmapSubTab, setRequestedRoadmapSubTab] = useState<{
+    tab: RoadmapSubTab;
+    key: number;
+  } | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(sound.isEnabled());
 
   // Print Dialog & Scope State
@@ -160,6 +165,12 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenRoadmapSubTab = (subTab: RoadmapSubTab) => {
+    setRequestedRoadmapSubTab({ tab: subTab, key: Date.now() });
+    setActiveTab('roadmap');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
       {/* Interactive Web Header (hidden during printing) */}
@@ -175,6 +186,8 @@ function MainApp() {
       <main className="no-print flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {activeTab === 'overview' && (
           <div className="space-y-8">
+            <DashboardTacticalPlan onOpenRoadmap={handleOpenRoadmapSubTab} />
+
             <HeroOverview
               currentWorkout={currentWorkout}
               activeWorkoutType={activeWorkoutType}
@@ -228,6 +241,7 @@ function MainApp() {
             <ProgressionRoadmap
               onNavigateTab={setActiveTab}
               onStartSession={() => handleStartSession()}
+              requestedSubTab={requestedRoadmapSubTab}
             />
           </div>
         )}

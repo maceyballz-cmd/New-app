@@ -36,11 +36,21 @@ import { CalendarDayLog } from '../components/WorkoutCalendarView';
 import {
   WorkoutType,
   WorkoutProgram,
+  ProgressionStep,
   RoadmapPathFocus,
   getWorkoutProgram,
   saveWorkoutProgram,
   saveStoredRoadmapPathFocus,
 } from '../data/programData';
+import {
+  RoadmapGoal,
+  NextStepDirective,
+  NextStepsHeaderData,
+  saveStoredRoadmapGoals,
+  saveStoredNextStepDirectives,
+  saveStoredNextStepsHeader,
+  saveStoredRoadmapSteps,
+} from '../data/roadmapData';
 
 import {
   LogEntry,
@@ -298,6 +308,12 @@ interface SyncContextType {
   saveNutritionStepsToCloud: (steps: NutritionHeaderStep[], startDate?: string) => Promise<void>;
   saveMeasureUnitToCloud: (unit: MeasureUnit, startDate?: string) => Promise<void>;
   saveRoadmapPathFocusToCloud: (focus: RoadmapPathFocus) => Promise<void>;
+  saveRoadmapPlanDataToCloud: (data: {
+    goals?: RoadmapGoal[];
+    directives?: NextStepDirective[];
+    nextStepsHeader?: NextStepsHeaderData | null;
+    steps?: ProgressionStep[];
+  }) => Promise<void>;
   saveCustomWorkoutToCloud: (workout: WorkoutProgram) => Promise<void>;
 }
 
@@ -470,6 +486,59 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
             } catch {
               // ignore
             }
+          }
+          let roadmapDataChanged = false;
+          if (metaData?.roadmapGoalsJson) {
+            try {
+              const parsedGoals = JSON.parse(metaData.roadmapGoalsJson);
+              if (Array.isArray(parsedGoals)) {
+                saveStoredRoadmapGoals(parsedGoals, false);
+                roadmapDataChanged = true;
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (metaData?.roadmapDirectivesJson) {
+            try {
+              const parsedDirectives = JSON.parse(metaData.roadmapDirectivesJson);
+              if (Array.isArray(parsedDirectives) && parsedDirectives.length > 0) {
+                saveStoredNextStepDirectives(parsedDirectives, false);
+                roadmapDataChanged = true;
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (metaData?.roadmapHeaderJson !== undefined) {
+            try {
+              if (metaData.roadmapHeaderJson) {
+                const parsedHeader = JSON.parse(metaData.roadmapHeaderJson);
+                if (parsedHeader && typeof parsedHeader === 'object') {
+                  saveStoredNextStepsHeader(parsedHeader, false);
+                  roadmapDataChanged = true;
+                }
+              } else {
+                saveStoredNextStepsHeader(null, false);
+                roadmapDataChanged = true;
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (metaData?.roadmapStepsJson) {
+            try {
+              const parsedSteps = JSON.parse(metaData.roadmapStepsJson);
+              if (Array.isArray(parsedSteps) && parsedSteps.length > 0) {
+                saveStoredRoadmapSteps(parsedSteps, false);
+                roadmapDataChanged = true;
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (roadmapDataChanged) {
+            window.dispatchEvent(new Event('planche_roadmap_data_updated'));
           }
         }
       } catch {
@@ -946,6 +1015,43 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 window.dispatchEvent(new Event('planche_roadmap_focus_updated'));
               }
             }
+            let roadmapDataChanged = false;
+            if (metaData?.roadmapGoalsJson) {
+              const parsedGoals = JSON.parse(metaData.roadmapGoalsJson);
+              if (Array.isArray(parsedGoals)) {
+                saveStoredRoadmapGoals(parsedGoals, false);
+                roadmapDataChanged = true;
+              }
+            }
+            if (metaData?.roadmapDirectivesJson) {
+              const parsedDirectives = JSON.parse(metaData.roadmapDirectivesJson);
+              if (Array.isArray(parsedDirectives) && parsedDirectives.length > 0) {
+                saveStoredNextStepDirectives(parsedDirectives, false);
+                roadmapDataChanged = true;
+              }
+            }
+            if (metaData?.roadmapHeaderJson !== undefined) {
+              if (metaData.roadmapHeaderJson) {
+                const parsedHeader = JSON.parse(metaData.roadmapHeaderJson);
+                if (parsedHeader && typeof parsedHeader === 'object') {
+                  saveStoredNextStepsHeader(parsedHeader, false);
+                  roadmapDataChanged = true;
+                }
+              } else {
+                saveStoredNextStepsHeader(null, false);
+                roadmapDataChanged = true;
+              }
+            }
+            if (metaData?.roadmapStepsJson) {
+              const parsedSteps = JSON.parse(metaData.roadmapStepsJson);
+              if (Array.isArray(parsedSteps) && parsedSteps.length > 0) {
+                saveStoredRoadmapSteps(parsedSteps, false);
+                roadmapDataChanged = true;
+              }
+            }
+            if (roadmapDataChanged) {
+              window.dispatchEvent(new Event('planche_roadmap_data_updated'));
+            }
           }
         } catch {
           // ignore
@@ -1226,6 +1332,44 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const saveRoadmapPlanDataToCloud = async (data: {
+    goals?: RoadmapGoal[];
+    directives?: NextStepDirective[];
+    nextStepsHeader?: NextStepsHeaderData | null;
+    steps?: ProgressionStep[];
+  }) => {
+    if (!user) return;
+    try {
+      setSyncStatus('syncing');
+      const effectiveStartDate = (getStoredTransformationData().startDate || '2026-10-17').slice(0, 32);
+      const payload: Record<string, any> = {
+        userId: user.uid,
+        startDate: effectiveStartDate,
+        updatedAt: new Date().toISOString(),
+      };
+      if (data.goals !== undefined) {
+        payload.roadmapGoalsJson = JSON.stringify(data.goals).slice(0, 16000);
+      }
+      if (data.directives !== undefined) {
+        payload.roadmapDirectivesJson = JSON.stringify(data.directives).slice(0, 8000);
+      }
+      if (data.nextStepsHeader !== undefined) {
+        payload.roadmapHeaderJson = data.nextStepsHeader
+          ? JSON.stringify(data.nextStepsHeader).slice(0, 4000)
+          : '';
+      }
+      if (data.steps !== undefined) {
+        payload.roadmapStepsJson = JSON.stringify(data.steps).slice(0, 16000);
+      }
+      const metaRef = doc(db, 'users', user.uid, 'transformationMeta', 'settings');
+      await setDoc(metaRef, payload, { merge: true });
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date());
+    } catch (err) {
+      console.warn('Error saving roadmap plan data to cloud:', err);
+    }
+  };
+
   const saveCustomWorkoutToCloud = async (workout: WorkoutProgram) => {
     if (!user) return;
     try {
@@ -1338,6 +1482,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveNutritionStepsToCloud,
         saveMeasureUnitToCloud,
         saveRoadmapPathFocusToCloud,
+        saveRoadmapPlanDataToCloud,
         saveCustomWorkoutToCloud,
       }}
     >
