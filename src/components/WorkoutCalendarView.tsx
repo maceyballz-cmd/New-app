@@ -3230,6 +3230,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500 font-medium text-slate-900"
                   >
                     <option value="No workout possible (Bed rest & safety)">No workout possible (Bed rest & safety)</option>
+                    <option value="Rest Day">Rest Day</option>
                     <option value="Dropped to 5-min GTG 20-30% supersets only">Dropped to 5-min GTG 20-30% supersets only</option>
                     <option value="Dropped to passive mobility & prehab only">Dropped to passive mobility & prehab only</option>
                     <option value="Trained submax with reduced volume & 3-4 RIR">Trained submax with reduced volume & 3-4 RIR</option>

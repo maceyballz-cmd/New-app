@@ -53,6 +53,9 @@ import {
   Edit3,
   X,
   Save,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { sound } from '../utils/sound';
 import confetti from 'canvas-confetti';
@@ -191,6 +194,199 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
     saveStoredActiveStepId(activeStepId, false);
   }, [activeStepId]);
 
+  // Drag & Drop State for Biomechanical Progression Ladder & Steps List
+  const [draggedStepIndex, setDraggedStepIndex] = useState<number | null>(null);
+  const [dragOverStepIndex, setDragOverStepIndex] = useState<number | null>(null);
+  const [dragSourceSurface, setDragSourceSurface] = useState<'ladder' | 'list' | null>(null);
+
+  const commitOrderedSteps = (
+    orderedRaw: ProgressionStep[],
+    options?: {
+      activeTargetItem?: ProgressionStep | null;
+      fallbackActiveIdx?: number;
+      toastMsg?: string;
+    }
+  ) => {
+    if (orderedRaw.length === 0) return;
+
+    const currentWorkingItem = sortedSteps.find((s) => s.step === activeStepId) || null;
+    const currentRegItem =
+      typeof pathFocus.regressionStepId === 'number'
+        ? sortedSteps.find((s) => s.step === pathFocus.regressionStepId) || null
+        : null;
+    const currentAttemptItem =
+      typeof pathFocus.attemptStepId === 'number'
+        ? sortedSteps.find((s) => s.step === pathFocus.attemptStepId) || null
+        : null;
+
+    const targetWorkingItem =
+      options?.activeTargetItem !== undefined ? options.activeTargetItem : currentWorkingItem;
+
+    let nextActiveStepId = activeStepId;
+    if (targetWorkingItem) {
+      const idx = orderedRaw.indexOf(targetWorkingItem);
+      if (idx >= 0) {
+        nextActiveStepId = idx + 1;
+      } else if (typeof options?.fallbackActiveIdx === 'number') {
+        const clamped = Math.max(0, Math.min(orderedRaw.length - 1, options.fallbackActiveIdx));
+        nextActiveStepId = clamped + 1;
+      } else {
+        nextActiveStepId = 1;
+      }
+    } else if (typeof options?.fallbackActiveIdx === 'number') {
+      const clamped = Math.max(0, Math.min(orderedRaw.length - 1, options.fallbackActiveIdx));
+      nextActiveStepId = clamped + 1;
+    } else {
+      nextActiveStepId = 1;
+    }
+
+    const renumbered: ProgressionStep[] = orderedRaw.map((s, idx) => ({
+      ...s,
+      step: idx + 1,
+      isCurrent: idx + 1 === nextActiveStepId,
+    }));
+
+    const nextRegIdx = currentRegItem ? orderedRaw.indexOf(currentRegItem) : -1;
+    const nextAttemptIdx = currentAttemptItem ? orderedRaw.indexOf(currentAttemptItem) : -1;
+
+    const nextRegressionId =
+      typeof pathFocus.regressionStepId === 'number'
+        ? nextRegIdx >= 0
+          ? nextRegIdx + 1
+          : null
+        : null;
+
+    const nextAttemptId =
+      typeof pathFocus.attemptStepId === 'number'
+        ? nextAttemptIdx >= 0
+          ? nextAttemptIdx + 1
+          : null
+        : null;
+
+    saveSteps(renumbered);
+
+    if (
+      nextActiveStepId !== activeStepId ||
+      nextRegressionId !== pathFocus.regressionStepId ||
+      nextAttemptId !== pathFocus.attemptStepId
+    ) {
+      setActiveStepId(nextActiveStepId);
+      saveStoredActiveStepId(nextActiveStepId, false);
+      persistPathFocus(
+        {
+          ...pathFocus,
+          workingStepId: nextActiveStepId,
+          regressionStepId: nextRegressionId,
+          attemptStepId: nextAttemptId,
+        },
+        true
+      );
+    }
+
+    if (options?.toastMsg) {
+      showToast(options.toastMsg);
+    }
+  };
+
+  const handleReorderSteps = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= sortedSteps.length ||
+      toIndex >= sortedSteps.length
+    ) {
+      return;
+    }
+
+    const reordered = [...sortedSteps];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+
+    commitOrderedSteps(reordered, {
+      toastMsg: `Moved "${moved.name}" to Step ${toIndex + 1} — ladder renumbered!`,
+    });
+    sound.playSuccessChime();
+  };
+
+  const clearDragState = () => {
+    setDraggedStepIndex(null);
+    setDragOverStepIndex(null);
+    setDragSourceSurface(null);
+  };
+
+  const handleStepDragStart = (
+    e: React.DragEvent<HTMLElement>,
+    index: number,
+    surface: 'ladder' | 'list'
+  ) => {
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button, input, select, textarea, a')) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(index));
+    setDraggedStepIndex(index);
+    setDragOverStepIndex(index);
+    setDragSourceSurface(surface);
+  };
+
+  const handleStepDragOver = (e: React.DragEvent<HTMLElement>, index: number) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverStepIndex !== index) {
+      setDragOverStepIndex(index);
+    }
+  };
+
+  const handleStepDrop = (e: React.DragEvent<HTMLElement>, toIndex: number) => {
+    e.preventDefault();
+    const rawIdx = e.dataTransfer.getData('text/plain');
+    const fromIndex =
+      draggedStepIndex !== null ? draggedStepIndex : rawIdx !== '' ? parseInt(rawIdx, 10) : -1;
+
+    if (!Number.isNaN(fromIndex) && fromIndex >= 0 && fromIndex !== toIndex) {
+      handleReorderSteps(fromIndex, toIndex);
+    }
+    clearDragState();
+  };
+
+  const handleHandleTouchStart = (index: number, surface: 'ladder' | 'list') => {
+    setDraggedStepIndex(index);
+    setDragOverStepIndex(index);
+    setDragSourceSurface(surface);
+  };
+
+  const handleHandleTouchMove = (e: React.TouchEvent<HTMLElement>, surface: 'ladder' | 'list') => {
+    if (draggedStepIndex === null) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const el = document.elementFromPoint(touch.clientX, touch.clientY) as HTMLElement | null;
+    const attr = surface === 'ladder' ? 'data-ladder-index' : 'data-step-card-index';
+    const targetCard = el?.closest(`[${attr}]`);
+    if (targetCard) {
+      const idxAttr = targetCard.getAttribute(attr);
+      if (idxAttr !== null) {
+        const parsed = parseInt(idxAttr, 10);
+        if (!Number.isNaN(parsed) && parsed !== dragOverStepIndex) {
+          setDragOverStepIndex(parsed);
+        }
+      }
+    }
+  };
+
+  const handleHandleTouchEnd = () => {
+    if (
+      draggedStepIndex !== null &&
+      dragOverStepIndex !== null &&
+      draggedStepIndex !== dragOverStepIndex
+    ) {
+      handleReorderSteps(draggedStepIndex, dragOverStepIndex);
+    }
+    clearDragState();
+  };
+
   // Step Editing Modals
   const [editingStep, setEditingStep] = useState<ProgressionStep | null>(null);
   const [isAddingStep, setIsAddingStep] = useState<boolean>(false);
@@ -228,7 +424,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   const openAddStepModal = () => {
     setIsAddingStep(true);
     setEditingStep(null);
-    const nextStepNum = steps.length > 0 ? Math.max(...steps.map((s) => s.step)) + 1 : 1;
+    const nextStepNum = sortedSteps.length + 1;
     setStepFormState({
       step: nextStepNum,
       name: '',
@@ -246,35 +442,40 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
     if (isAddingStep) {
       const newStep: ProgressionStep = {
-        step: Number(stepFormState.step) || steps.length + 1,
+        step: Number(stepFormState.step) || sortedSteps.length + 1,
         name: stepFormState.name.trim(),
         subtitle: stepFormState.subtitle.trim(),
         description: stepFormState.description.trim(),
         criteria: stepFormState.criteria.filter((c) => c.trim().length > 0),
         tips: stepFormState.tips.trim(),
       };
-      const updated = [...steps, newStep].sort((a, b) => a.step - b.step);
-      saveSteps(updated);
+      const targetIdx = Math.max(0, Math.min(sortedSteps.length, newStep.step - 1));
+      const reordered = [...sortedSteps];
+      reordered.splice(targetIdx, 0, newStep);
+      commitOrderedSteps(reordered, {
+        toastMsg: `Step "${newStep.name}" added at Step ${targetIdx + 1}!`,
+      });
       sound.playSuccessChime();
-      showToast(`Step "${newStep.name}" added successfully!`);
     } else if (editingStep) {
-      const updated = steps.map((s) => {
-        if (s.step === editingStep.step) {
-          return {
-            ...s,
-            step: Number(stepFormState.step) || s.step,
-            name: stepFormState.name.trim(),
-            subtitle: stepFormState.subtitle.trim(),
-            description: stepFormState.description.trim(),
-            criteria: stepFormState.criteria.filter((c) => c.trim().length > 0),
-            tips: stepFormState.tips.trim(),
-          };
-        }
-        return s;
-      }).sort((a, b) => a.step - b.step);
-      saveSteps(updated);
+      const oldIdx = sortedSteps.findIndex((s) => s.step === editingStep.step);
+      const updatedItem: ProgressionStep = {
+        ...editingStep,
+        step: Number(stepFormState.step) || editingStep.step,
+        name: stepFormState.name.trim(),
+        subtitle: stepFormState.subtitle.trim(),
+        description: stepFormState.description.trim(),
+        criteria: stepFormState.criteria.filter((c) => c.trim().length > 0),
+        tips: stepFormState.tips.trim(),
+      };
+      const remaining = sortedSteps.filter((_, i) => i !== oldIdx);
+      const targetIdx = Math.max(0, Math.min(remaining.length, updatedItem.step - 1));
+      remaining.splice(targetIdx, 0, updatedItem);
+      const wasActive = editingStep.step === activeStepId;
+      commitOrderedSteps(remaining, {
+        activeTargetItem: wasActive ? updatedItem : undefined,
+        toastMsg: `Step ${targetIdx + 1} updated!`,
+      });
       sound.playSuccessChime();
-      showToast(`Step ${editingStep.step} updated!`);
     }
 
     setEditingStep(null);
@@ -286,12 +487,14 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
       alert('You must have at least 1 step in the roadmap.');
       return;
     }
-    const updated = steps.filter((s) => s.step !== stepNumber);
-    saveSteps(updated);
-    if (activeStepId === stepNumber && updated.length > 0) {
-      setActiveStepId(updated[0].step);
-    }
-    showToast(`Step ${stepNumber} removed.`);
+    const deletedIdx = sortedSteps.findIndex((s) => s.step === stepNumber);
+    const updated = sortedSteps.filter((s) => s.step !== stepNumber);
+    const wasActive = activeStepId === stepNumber;
+    commitOrderedSteps(updated, {
+      activeTargetItem: wasActive ? null : undefined,
+      fallbackActiveIdx: wasActive ? Math.max(0, deletedIdx - 1) : undefined,
+      toastMsg: `Step ${stepNumber} removed and ladder renumbered.`,
+    });
   };
 
   const handleResetSteps = () => {
@@ -734,7 +937,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
                 </h2>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Each progression increases the forward shoulder torque moment arm. Click any step to set your target, or edit names, criteria, and cues.
+                Each progression increases the forward shoulder torque moment arm. Drag and drop any progression on the ladder or list below to reorder and automatically renumber steps 1–{sortedSteps.length}.
               </p>
             </div>
 
@@ -1011,27 +1214,168 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
             </div>
           </div>
 
+          {/* Compact Draggable Biomechanical Ladder Sequence */}
+          <div className="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <GripVertical className="w-4 h-4 text-slate-400" />
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Biomechanical Ladder Sequence
+                </span>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                Drag steps to reorder · Step numbers update automatically (1–{sortedSteps.length})
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {sortedSteps.map((step, index) => {
+                const isCurrent = step.step === activeStepId;
+                const isPassed = step.step < activeStepId;
+                const isDragging = draggedStepIndex === index;
+                const isDropTarget =
+                  dragSourceSurface === 'ladder' &&
+                  dragOverStepIndex === index &&
+                  draggedStepIndex !== null &&
+                  draggedStepIndex !== index;
+
+                return (
+                  <div
+                    key={step.step}
+                    data-ladder-index={index}
+                    draggable
+                    onDragStart={(e) => handleStepDragStart(e, index, 'ladder')}
+                    onDragOver={(e) => handleStepDragOver(e, index)}
+                    onDrop={(e) => handleStepDrop(e, index)}
+                    onDragEnd={clearDragState}
+                    className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border transition-all select-none cursor-grab active:cursor-grabbing ${
+                      isDropTarget
+                        ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/30 shadow-sm'
+                        : isDragging
+                        ? 'opacity-50 border-dashed border-blue-400 bg-white'
+                        : isCurrent
+                        ? 'bg-blue-50/80 border-blue-400 shadow-2xs'
+                        : isPassed
+                        ? 'bg-white border-emerald-200/90 hover:border-emerald-300'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="text-slate-400 hover:text-slate-600 touch-none shrink-0"
+                        onTouchStart={() => handleHandleTouchStart(index, 'ladder')}
+                        onTouchMove={(e) => handleHandleTouchMove(e, 'ladder')}
+                        onTouchEnd={handleHandleTouchEnd}
+                        title="Drag to reorder"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <span
+                        className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                          isCurrent
+                            ? 'bg-blue-600 text-white'
+                            : isPassed
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {step.step}
+                      </span>
+                      <span className="text-xs font-bold text-slate-900 truncate">
+                        {step.name}
+                      </span>
+                    </div>
+
+                    {isDropTarget ? (
+                      <span className="text-[10px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded shrink-0">
+                        → #{index + 1}
+                      </span>
+                    ) : (
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={index === 0}
+                          onClick={() => handleReorderSteps(index, index - 1)}
+                          title="Move earlier in ladder"
+                          aria-label={`Move ${step.name} up`}
+                          className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={index === sortedSteps.length - 1}
+                          onClick={() => handleReorderSteps(index, index + 1)}
+                          title="Move later in ladder"
+                          aria-label={`Move ${step.name} down`}
+                          className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Steps List */}
           <div className="space-y-5">
-            {sortedSteps.map((step) => {
+            {sortedSteps.map((step, index) => {
               const isCurrent = step.step === activeStepId;
               const isRegression = !isCurrent && regressionStep?.step === step.step;
               const isAttempt = !isCurrent && attemptStep?.step === step.step;
               const isPassed = step.step < activeStepId;
+              const isDragging = draggedStepIndex === index;
+              const isDropTarget =
+                dragSourceSurface === 'list' &&
+                dragOverStepIndex === index &&
+                draggedStepIndex !== null &&
+                draggedStepIndex !== index;
 
               return (
                 <div
                   key={step.step}
+                  data-step-card-index={index}
+                  draggable
+                  onDragStart={(e) => handleStepDragStart(e, index, 'list')}
+                  onDragOver={(e) => handleStepDragOver(e, index)}
+                  onDrop={(e) => handleStepDrop(e, index)}
+                  onDragEnd={clearDragState}
                   className={`p-5 sm:p-6 rounded-2xl border transition-all ${
-                    isCurrent
+                    isDropTarget
+                      ? 'bg-blue-50/70 border-blue-500 ring-2 ring-blue-500/40 shadow-md'
+                      : isDragging
+                      ? 'opacity-50 scale-[0.99] border-dashed border-blue-400 bg-slate-50'
+                      : isCurrent
                       ? 'bg-blue-50/40 border-blue-400 ring-2 ring-blue-500/20 shadow-xs'
                       : isPassed
                       ? 'bg-slate-50/60 border-slate-200'
                       : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
+                  {isDropTarget && (
+                    <div className="mb-3 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold flex items-center justify-between">
+                      <span>Drop here to place as Step {index + 1}</span>
+                      <span>Auto-sorts &amp; renumbers ladder</span>
+                    </div>
+                  )}
+
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onTouchStart={() => handleHandleTouchStart(index, 'list')}
+                        onTouchMove={(e) => handleHandleTouchMove(e, 'list')}
+                        onTouchEnd={handleHandleTouchEnd}
+                        title="Drag to reorder progression"
+                        aria-label={`Drag to reorder Step ${step.step}: ${step.name}`}
+                        className="p-1 -ml-1 text-slate-400 hover:text-slate-700 cursor-grab active:cursor-grabbing touch-none rounded-lg hover:bg-slate-100 shrink-0"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </button>
+
                       <div
                         className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 transition-transform ${
                           isCurrent
@@ -1075,7 +1419,30 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
                     </div>
 
                     {/* Step Action Controls */}
-                    <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                    <div className="flex items-center gap-1.5 self-start sm:self-auto shrink-0">
+                      <div className="flex items-center bg-slate-50 border border-slate-200 rounded-lg p-0.5">
+                        <button
+                          type="button"
+                          disabled={index === 0}
+                          onClick={() => handleReorderSteps(index, index - 1)}
+                          title="Move step up (decrease step number)"
+                          aria-label={`Move Step ${step.step} up`}
+                          className="p-1 text-slate-500 hover:text-blue-600 hover:bg-white rounded disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={index === sortedSteps.length - 1}
+                          onClick={() => handleReorderSteps(index, index + 1)}
+                          title="Move step down (increase step number)"
+                          aria-label={`Move Step ${step.step} down`}
+                          className="p-1 text-slate-500 hover:text-blue-600 hover:bg-white rounded disabled:opacity-30 disabled:pointer-events-none cursor-pointer transition-colors"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
                       {!isCurrent && (
                         <button
                           type="button"

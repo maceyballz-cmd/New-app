@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
-import { WorkoutProgram, PROGRESSION_ROADMAP, getCheatSheetRows } from '../data/programData';
+import { WorkoutProgram, getCheatSheetRows } from '../data/programData';
 import { DatabaseExercise } from '../data/exerciseDatabase';
 import { getStoredTransformationData } from '../data/transformationData';
+import { getStoredRoadmapSteps, getStoredActiveStepId } from '../data/roadmapData';
 
 export type PrintScope =
   | 'current'
@@ -29,6 +30,11 @@ export const PrintDocument: React.FC<PrintDocumentProps> = ({
 }) => {
   const cheatSheetRows = useMemo(() => getCheatSheetRows(workout), [workout]);
   const transformationData = useMemo(() => getStoredTransformationData(), []);
+  const roadmapSteps = useMemo(
+    () => [...getStoredRoadmapSteps()].sort((a, b) => a.step - b.step),
+    [activeTab, printScope]
+  );
+  const activeRoadmapStepId = getStoredActiveStepId(3);
 
   // Retrieve saved workout logs
   const workoutLogs = useMemo(() => {
@@ -339,15 +345,19 @@ export const PrintDocument: React.FC<PrintDocumentProps> = ({
             <h2 className="text-sm font-bold uppercase tracking-wider text-slate-900">
               🎯 Progression Path to Straddle Planche
             </h2>
-            <span className="text-[10px] text-slate-500 font-semibold">6-Step Biomechanical Ladder</span>
+            <span className="text-[10px] text-slate-500 font-semibold">
+              {roadmapSteps.length}-Step Biomechanical Ladder
+            </span>
           </div>
 
           <div className="space-y-3.5">
-            {PROGRESSION_ROADMAP.map((step) => (
+            {roadmapSteps.map((step) => {
+              const isCurrentStep = step.step === activeRoadmapStepId;
+              return (
               <div
                 key={step.step}
                 className={`print-break-inside-avoid border rounded-xl p-4 bg-white ${
-                  step.isCurrent
+                  isCurrentStep
                     ? 'border-blue-400 ring-2 ring-blue-500/20 bg-blue-50/30'
                     : 'border-slate-300'
                 }`}
@@ -356,7 +366,7 @@ export const PrintDocument: React.FC<PrintDocumentProps> = ({
                   <div className="flex items-center gap-2.5">
                     <span
                       className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${
-                        step.isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-800'
+                        isCurrentStep ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-800'
                       }`}
                     >
                       {step.step}
@@ -364,7 +374,7 @@ export const PrintDocument: React.FC<PrintDocumentProps> = ({
                     <h3 className="text-xs font-bold text-slate-900">{step.name}</h3>
                   </div>
 
-                  {step.isCurrent && (
+                  {isCurrentStep && (
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white uppercase tracking-wider">
                       ★ Current Target
                     </span>
@@ -392,7 +402,8 @@ export const PrintDocument: React.FC<PrintDocumentProps> = ({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
