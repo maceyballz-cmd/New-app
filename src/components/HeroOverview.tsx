@@ -276,123 +276,127 @@ export const HeroOverview: React.FC<HeroOverviewProps> = ({
         </div>
       )}
 
-      {/* TOP WORKOUT SWITCHER & EDIT BAR */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        {/* 3 Workout Buttons */}
-        <div>
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-            Select workout intensity protocol:
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {WORKOUT_TYPES.map((type) => {
-              const isSelected = activeWorkoutType === type.id;
-              let activeClasses = '';
-              if (type.id === 'max') {
-                activeClasses = isSelected
-                  ? 'bg-amber-600 text-white shadow-sm ring-2 ring-amber-500/30'
-                  : 'bg-amber-50/60 text-amber-900 hover:bg-amber-100/70 border border-amber-200/60';
-              } else if (type.id === 'submax') {
-                activeClasses = isSelected
-                  ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-500/30'
-                  : 'bg-blue-50/60 text-blue-900 hover:bg-blue-100/70 border border-blue-200/60';
-              } else if (type.id === 'gtg') {
-                activeClasses = isSelected
-                  ? 'bg-violet-600 text-white shadow-sm ring-2 ring-violet-500/30'
-                  : 'bg-violet-50/60 text-violet-900 hover:bg-violet-100/70 border border-violet-200/60';
-              } else {
-                activeClasses = isSelected
-                  ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-500/30'
-                  : 'bg-emerald-50/60 text-emerald-900 hover:bg-emerald-100/70 border border-emerald-200/60';
-              }
-
-              return (
-                <button
-                  key={type.id}
-                  onClick={() => {
-                    if (isEditing) {
-                      setIsEditing(false);
-                    }
-                    onSelectWorkoutType(type.id);
-                  }}
-                  className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${activeClasses}`}
-                >
-                  {type.id === 'max' && <Zap className="w-3.5 h-3.5" />}
-                  {type.id === 'submax' && <Activity className="w-3.5 h-3.5" />}
-                  {type.id === 'gtg' && <Flame className="w-3.5 h-3.5" />}
-                  {type.id === 'recovery' && <Sparkles className="w-3.5 h-3.5" />}
-                  <span>{type.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Top Right: Edit Workout Controls */}
-        <div className="flex items-center gap-2 shrink-0 self-end md:self-auto">
-          {isEditing ? (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleReset}
-                title="Reset this workout to original template"
-                className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Reset Default</span>
-              </button>
-
-              <button
-                onClick={handleCancelEditing}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Cancel</span>
-              </button>
-
-              <button
-                onClick={handleSave}
-                className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Save Changes</span>
-              </button>
+      {/* UNIFIED PROGRAM & INTENSITY PROTOCOL CARD */}
+      <section className="bg-slate-900 text-white rounded-2xl shadow-sm border border-slate-800 relative overflow-hidden transition-all duration-300">
+        {/* TOP INTEGRATED WORKOUT PROGRAM & INTENSITY PROTOCOL SWITCHER */}
+        <div className="px-6 py-5 sm:px-7 border-b border-slate-800 bg-gradient-to-r from-blue-950/75 via-slate-900 to-slate-900 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2.5 mb-3">
+              <span className="w-1.5 h-6 rounded-full bg-blue-500 shrink-0" />
+              <h2 className="text-base sm:text-xl font-black tracking-tight text-white">
+                Selection workout program and intensity protocol:
+              </h2>
             </div>
-          ) : (
-            <button
-              onClick={handleStartEditing}
-              className="px-3.5 py-2 text-xs font-semibold text-slate-700 hover:text-slate-950 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 border border-slate-200"
-              title="Edit exercises, sets, reps, cues, or rules for this workout template"
-            >
-              <Edit3 className="w-3.5 h-3.5 text-slate-600" />
-              <span>Edit Workout</span>
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* Edit Mode Notice Banner */}
-      {isEditing && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in">
-          <div>
-            <strong className="font-bold flex items-center gap-1 text-amber-950 mb-0.5">
-              <Edit3 className="w-3.5 h-3.5 text-amber-600" /> Editing Mode Active for: {workout.intensityLabel}
-            </strong>
-            <p className="text-amber-800">
-              Scroll down to edit any title, duration, goal, rule, set/rep volume, cue, or add/remove exercises across all phases. Hit "Save Changes" at top right when complete.
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {WORKOUT_TYPES.map((type) => {
+                const isSelected = activeWorkoutType === type.id;
+                let activeClasses = '';
+                if (type.id === 'max') {
+                  activeClasses = isSelected
+                    ? 'bg-amber-600 text-white shadow-sm ring-2 ring-amber-400/50 border border-amber-400/40'
+                    : 'bg-slate-800/80 text-amber-200 hover:bg-slate-800 border border-amber-500/30';
+                } else if (type.id === 'submax') {
+                  activeClasses = isSelected
+                    ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-400/50 border border-blue-400/40'
+                    : 'bg-slate-800/80 text-blue-200 hover:bg-slate-800 border border-blue-500/30';
+                } else if (type.id === 'gtg') {
+                  activeClasses = isSelected
+                    ? 'bg-violet-600 text-white shadow-sm ring-2 ring-violet-400/50 border border-violet-400/40'
+                    : 'bg-slate-800/80 text-violet-200 hover:bg-slate-800 border border-violet-500/30';
+                } else {
+                  activeClasses = isSelected
+                    ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-400/50 border border-emerald-400/40'
+                    : 'bg-slate-800/80 text-emerald-200 hover:bg-slate-800 border border-emerald-500/30';
+                }
+
+                return (
+                  <button
+                    key={type.id}
+                    onClick={() => {
+                      if (isEditing) {
+                        setIsEditing(false);
+                      }
+                      onSelectWorkoutType(type.id);
+                    }}
+                    className={`px-3.5 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${activeClasses}`}
+                  >
+                    {type.id === 'max' && <Zap className="w-3.5 h-3.5" />}
+                    {type.id === 'submax' && <Activity className="w-3.5 h-3.5" />}
+                    {type.id === 'gtg' && <Flame className="w-3.5 h-3.5" />}
+                    {type.id === 'recovery' && <Sparkles className="w-3.5 h-3.5" />}
+                    <span>{type.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <button
-            onClick={handleSave}
-            className="px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs shrink-0 cursor-pointer flex items-center gap-1"
-          >
-            <Save className="w-3.5 h-3.5" />
-            <span>Save Now</span>
-          </button>
-        </div>
-      )}
 
-      {/* HEADER BANNER / META - COLLAPSIBLE VIA ARROW TOGGLE */}
-      <section className="bg-slate-900 text-white rounded-2xl p-6 sm:p-7 shadow-sm border border-slate-800 relative overflow-hidden transition-all duration-300">
-        <div className="relative z-10">
+          {/* Top Right: Edit Workout Controls */}
+          <div className="flex items-center gap-2 shrink-0 self-end lg:self-auto">
+            {isEditing ? (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleReset}
+                  title="Reset this workout to original template"
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1 border border-slate-700"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Reset Default</span>
+                </button>
+
+                <button
+                  onClick={handleCancelEditing}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-200 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1 border border-slate-700"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+
+                <button
+                  onClick={handleSave}
+                  className="px-4 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Save Changes</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={handleStartEditing}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-100 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 border border-slate-700"
+                title="Edit exercises, sets, reps, cues, or rules for this workout template"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-blue-400" />
+                <span>Edit Workout</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Edit Mode Notice Banner (Inline inside joined Program card) */}
+        {isEditing && (
+          <div className="mx-6 mt-5 bg-amber-950/60 border border-amber-500/40 rounded-xl p-4 text-xs text-amber-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-in fade-in">
+            <div>
+              <strong className="font-bold flex items-center gap-1 text-amber-200 mb-0.5">
+                <Edit3 className="w-3.5 h-3.5 text-amber-400" /> Editing Mode Active for: {workout.intensityLabel}
+              </strong>
+              <p className="text-amber-100/80">
+                Scroll down to edit any title, duration, goal, rule, set/rep volume, cue, or add/remove exercises across all phases. Hit "Save Changes" at top right when complete.
+              </p>
+            </div>
+            <button
+              onClick={handleSave}
+              className="px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg shadow-xs shrink-0 cursor-pointer flex items-center gap-1"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Now</span>
+            </button>
+          </div>
+        )}
+
+        {/* PROGRAM HEADER / META - COLLAPSIBLE VIA ARROW TOGGLE */}
+        <div className="p-6 sm:p-7 relative z-10">
           <div className="flex items-start justify-between gap-4">
             <div className="flex-1 max-w-4xl">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
