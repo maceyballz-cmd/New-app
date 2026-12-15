@@ -69,6 +69,7 @@ export interface RestLogData {
   restType: 'Full Rest' | 'Active Recovery' | 'Mobility & Prehab';
   sleepQuality?: string;
   fatigueLevel?: string;
+  symptoms?: string;
   notes?: string;
 }
 
@@ -234,6 +235,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
   const [rType, setRType] = useState<'Full Rest' | 'Active Recovery' | 'Mobility & Prehab'>('Full Rest');
   const [rSleep, setRSleep] = useState<string>('Good (7-8 hrs)');
   const [rFatigue, setRFatigue] = useState<string>('Fresh & Ready (1/5)');
+  const [rSymptoms, setRSymptoms] = useState<string>('Mild');
   const [rNotes, setRNotes] = useState<string>('');
 
   // Form states for Work Day Modal
@@ -510,12 +512,14 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       setRType(existing.restDetails.restType);
       setRSleep(existing.restDetails.sleepQuality || 'Good (7-8 hrs)');
       setRFatigue(existing.restDetails.fatigueLevel || 'Fresh & Ready (1/5)');
+      setRSymptoms(existing.restDetails.symptoms || 'Mild');
       setRNotes(existing.restDetails.notes || '');
     } else {
       setEditingLogId(null);
       setRType('Full Rest');
       setRSleep('Good (7-8 hrs)');
       setRFatigue('Fresh & Ready (1/5)');
+      setRSymptoms('Mild');
       setRNotes('');
     }
     setIsRestModalOpen(true);
@@ -859,6 +863,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
         restType: rType,
         sleepQuality: rSleep,
         fatigueLevel: rFatigue,
+        symptoms: rSymptoms,
         notes: rNotes,
       },
       createdAt: existingLog?.createdAt || new Date().toISOString(),
@@ -1975,6 +1980,20 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                                 Status: {selectedLog.restDetails.fatigueLevel}
                               </span>
                             )}
+                            {selectedLog.restDetails.symptoms && (
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                  selectedLog.restDetails.symptoms === 'High / Pain' ||
+                                  selectedLog.restDetails.symptoms === 'High'
+                                    ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                    : selectedLog.restDetails.symptoms === 'Manageable'
+                                    ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                    : 'bg-white text-emerald-800 border-emerald-200'
+                                }`}
+                              >
+                                Symptoms: {selectedLog.restDetails.symptoms}
+                              </span>
+                            )}
                           </div>
                           <p className="text-[11px] text-emerald-800 font-medium mt-0.5">
                             Active CNS & tendon replenishment
@@ -2709,6 +2728,20 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                     <option value="High Fatigue (4-5/5)">High Fatigue (4-5/5)</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Symptoms</label>
+                <select
+                  value={rSymptoms}
+                  onChange={(e) => setRSymptoms(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-900"
+                >
+                  <option value="Mild">Mild</option>
+                  <option value="Manageable">Manageable</option>
+                  <option value="High">High</option>
+                  <option value="High / Pain">High / Pain</option>
+                </select>
               </div>
 
               <div>

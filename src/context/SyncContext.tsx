@@ -431,6 +431,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
               restType: (data.restType as any) || 'Full Rest',
               sleepQuality: data.sleepQuality,
               fatigueLevel: data.fatigueLevel,
+              symptoms: data.restSymptoms || undefined,
               notes: data.notes,
             } : undefined,
             workDetails: hasWork ? {
@@ -702,6 +703,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 restType: String(entry.restDetails?.restType || '').slice(0, 64),
                 sleepQuality: String(entry.restDetails?.sleepQuality || '').slice(0, 64),
                 fatigueLevel: String(entry.restDetails?.fatigueLevel || '').slice(0, 64),
+                restSymptoms: String(entry.restDetails?.symptoms || '').slice(0, 64),
                 shiftType: String(entry.workDetails?.shiftType || '').slice(0, 128),
                 workHours: Number(entry.workDetails?.hoursWorked || 0),
                 workFatigue: String(entry.workDetails?.fatigueLevel || '').slice(0, 64),
@@ -869,6 +871,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   restType: (data.restType as any) || 'Full Rest',
                   sleepQuality: data.sleepQuality,
                   fatigueLevel: data.fatigueLevel,
+                  symptoms: data.restSymptoms || undefined,
                   notes: data.notes,
                 } : undefined,
                 workDetails: hasWork ? {
@@ -1187,6 +1190,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         restType: String(log.restDetails?.restType || '').slice(0, 64),
         sleepQuality: String(log.restDetails?.sleepQuality || '').slice(0, 64),
         fatigueLevel: String(log.restDetails?.fatigueLevel || '').slice(0, 64),
+        restSymptoms: String(log.restDetails?.symptoms || '').slice(0, 64),
         shiftType: String(log.workDetails?.shiftType || '').slice(0, 128),
         workHours: Number(log.workDetails?.hoursWorked || 0),
         workFatigue: String(log.workDetails?.fatigueLevel || '').slice(0, 64),

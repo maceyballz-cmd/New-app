@@ -59,6 +59,7 @@
         "restType": { "type": "string", "maxLength": 64 },
         "sleepQuality": { "type": "string", "maxLength": 64 },
         "fatigueLevel": { "type": "string", "maxLength": 64 },
+        "restSymptoms": { "type": "string", "maxLength": 64 },
         "shiftType": { "type": "string", "maxLength": 128 },
         "workHours": { "type": "number" },
         "workFatigue": { "type": "string", "maxLength": 64 },
