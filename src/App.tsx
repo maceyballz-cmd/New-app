@@ -11,6 +11,7 @@ import { CheatSheetTable } from './components/CheatSheetTable';
 import { ExerciseDatabaseView } from './components/ExerciseDatabaseView';
 import { ProgressionRoadmap, RoadmapSubTab } from './components/ProgressionRoadmap';
 import { DashboardTacticalPlan } from './components/DashboardTacticalPlan';
+import { TacticalActionPlanModal } from './components/TacticalActionPlanModal';
 import { RpeCalculator } from './components/RpeCalculator';
 import { TransformationView } from './components/TransformationView';
 import { WorkoutLogHistory } from './components/WorkoutLogHistory';
@@ -95,6 +96,7 @@ function MainApp() {
 
   // Print Dialog & Scope State
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
+  const [showTacticalPlanModal, setShowTacticalPlanModal] = useState<boolean>(false);
   const [printScope, setPrintScope] = useState<PrintScope>('current');
   const [selectedCustomScope, setSelectedCustomScope] = useState<PrintScope>('current');
 
@@ -178,6 +180,7 @@ function MainApp() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onPrint={handlePrint}
+        onOpenTacticalPlan={() => setShowTacticalPlanModal(true)}
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
       />
@@ -458,6 +461,12 @@ function MainApp() {
         activeTab={activeTab}
         printScope={printScope}
         exerciseDatabase={exerciseDatabase}
+      />
+
+      {/* View-Only Tactical Action Plan Popup */}
+      <TacticalActionPlanModal
+        isOpen={showTacticalPlanModal}
+        onClose={() => setShowTacticalPlanModal(false)}
       />
 
       {/* Offline Status Indicator */}

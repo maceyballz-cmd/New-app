@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, Play, Volume2, VolumeX, Flame } from 'lucide-react';
+import { Printer, Play, Volume2, VolumeX, Flame, Compass } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CloudSyncButton } from './CloudSyncButton';
 import { UserAuthButton } from './UserAuthButton';
@@ -8,6 +8,7 @@ interface HeaderNavProps {
   activeTab: 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
   setActiveTab: (tab: 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation') => void;
   onPrint: () => void;
+  onOpenTacticalPlan: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
 }
@@ -16,6 +17,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   activeTab,
   setActiveTab,
   onPrint,
+  onOpenTacticalPlan,
   soundEnabled,
   onToggleSound,
 }) => {
@@ -175,6 +177,16 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             >
               Nutrition & Transformation
             </button>
+
+            <button
+              type="button"
+              onClick={onOpenTacticalPlan}
+              className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-bold text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-2xs"
+              title="Open Tactical Action Plan (view only)"
+            >
+              <Compass className="w-3.5 h-3.5 text-blue-600" />
+              <span>Tactical Action Plan</span>
+            </button>
           </nav>
         </div>
       </div>
@@ -263,6 +275,16 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             Transformation
           </button>
         </div>
+
+        {/* Mobile Quick View: Tactical Action Plan Button */}
+        <button
+          type="button"
+          onClick={onOpenTacticalPlan}
+          className="w-full py-1.5 px-3 text-[11px] font-bold rounded-md text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200"
+        >
+          <Compass className="w-3.5 h-3.5 text-blue-600" />
+          <span>Tactical Action Plan</span>
+        </button>
       </div>
     </header>
   );
