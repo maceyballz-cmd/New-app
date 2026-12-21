@@ -35,13 +35,10 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
               className="text-left group cursor-pointer focus:outline-none flex items-center gap-2"
             >
               <img
-                src="/assets/aistudio/Futuristic_Calisthenics_Triangle_Emblem_089fb2f8.png"
+                src="/assets/aistudio/Futuristic_Statics_Lab_Logo_b6b02811.png"
                 alt="Statics Lab"
-                className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-xs"
+                className="h-10 sm:h-12 w-auto object-contain shrink-0"
               />
-              <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900 group-hover:text-blue-600 transition-colors whitespace-nowrap">
-                Statics Lab
-              </span>
               <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 border border-blue-200/80 px-1.5 py-0.5 rounded">
                 Mastery
               </span>
