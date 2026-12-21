@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  Flame,
   Play,
   Check,
   ChevronLeft,
@@ -433,11 +432,13 @@ export const MobileWorkoutLogger: React.FC = () => {
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-2xs">
         <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs shrink-0">
-              <Flame className="w-4 h-4 fill-current" />
-            </div>
+            <img
+              src="/assets/aistudio/Futuristic_Calisthenics_Triangle_Emblem_089fb2f8.png"
+              alt="Statics Lab"
+              className="w-9 h-9 rounded-lg object-cover shrink-0 shadow-xs"
+            />
             <span className="text-lg font-black tracking-tight text-slate-900 whitespace-nowrap truncate">
-              Statics Lab
+              Lab
             </span>
           </div>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, Play, Volume2, VolumeX, Flame, Compass } from 'lucide-react';
+import { Printer, Play, Volume2, VolumeX, Compass } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CloudSyncButton } from './CloudSyncButton';
 import { UserAuthButton } from './UserAuthButton';
@@ -34,9 +34,11 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
               onClick={() => setActiveTab('overview')}
               className="text-left group cursor-pointer focus:outline-none flex items-center gap-2"
             >
-              <div className="w-7 h-7 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-xs group-hover:bg-blue-700 transition-colors">
-                <Flame className="w-4 h-4 fill-current" />
-              </div>
+              <img
+                src="/assets/aistudio/Futuristic_Calisthenics_Triangle_Emblem_089fb2f8.png"
+                alt="Statics Lab"
+                className="w-8 h-8 rounded-lg object-cover shrink-0 shadow-xs"
+              />
               <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900 group-hover:text-blue-600 transition-colors whitespace-nowrap">
                 Statics Lab
               </span>

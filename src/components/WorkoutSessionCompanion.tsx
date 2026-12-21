@@ -184,6 +184,9 @@ export const WorkoutSessionCompanion: React.FC<WorkoutSessionCompanionProps> = (
   );
 
   const prevWorkoutIdRef = useRef<string>(workout.id);
+  const exerciseScrollerRef = useRef<HTMLDivElement | null>(null);
+  const exerciseTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const hasScrolledTabsInitiallyRef = useRef<boolean>(false);
 
   // Re-sync recovered state only when switching to a different workout protocol
   useEffect(() => {
@@ -227,6 +230,26 @@ export const WorkoutSessionCompanion: React.FC<WorkoutSessionCompanionProps> = (
       // ignore
     }
   }, [currentIdx, workout.id]);
+
+  // Keep the active exercise pill visible inside the horizontal scroller (without vertical page jump)
+  useEffect(() => {
+    const container = exerciseScrollerRef.current;
+    const activeTab = exerciseTabRefs.current[currentIdx];
+    if (!container || !activeTab) return;
+
+    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+    const containerRect = container.getBoundingClientRect();
+    const tabRect = activeTab.getBoundingClientRect();
+    const tabOffsetWithinContent = tabRect.left - containerRect.left + container.scrollLeft;
+    const targetLeft = tabOffsetWithinContent - (container.clientWidth - tabRect.width) / 2;
+    const clampedLeft = Math.max(0, Math.min(maxScrollLeft, targetLeft));
+
+    container.scrollTo({
+      left: clampedLeft,
+      behavior: hasScrolledTabsInitiallyRef.current ? 'smooth' : 'auto',
+    });
+    hasScrolledTabsInitiallyRef.current = true;
+  }, [currentIdx, workout.id, allExercises.length]);
 
   const getSetReps = (exerciseId: string, setIdx: number, defaultVal: string) => {
     return customRepsMap[exerciseId]?.[setIdx] || defaultVal;
@@ -578,7 +601,10 @@ export const WorkoutSessionCompanion: React.FC<WorkoutSessionCompanionProps> = (
         </div>
 
         {/* Quick Exercise Selector Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto mt-4 pt-3 border-t border-slate-100 pb-1">
+        <div
+          ref={exerciseScrollerRef}
+          className="relative flex items-center gap-1.5 overflow-x-auto mt-4 pt-3 border-t border-slate-100 pb-1 scroll-smooth"
+        >
           {allExercises.map((ex, idx) => {
             const sets = exerciseProgress[ex.id] || [];
             const done = sets.every(Boolean);
@@ -586,11 +612,14 @@ export const WorkoutSessionCompanion: React.FC<WorkoutSessionCompanionProps> = (
             return (
               <button
                 key={ex.id}
+                ref={(el) => {
+                  exerciseTabRefs.current[idx] = el;
+                }}
                 onClick={() => {
                   cancelHold();
                   setCurrentIdx(idx);
                 }}
-                className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`shrink-0 min-h-[40px] sm:min-h-0 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                   active
                     ? 'bg-blue-600 text-white shadow-xs'
                     : done
