@@ -12,6 +12,7 @@ import {
   Scale,
   Eraser,
   ArrowRight,
+  Compass,
 } from 'lucide-react';
 import {
   WorkoutType,
@@ -30,6 +31,7 @@ import {
 } from '../data/transformationData';
 import { useSync } from '../context/SyncContext';
 import { WorkoutSessionCompanion } from './WorkoutSessionCompanion';
+import { TacticalActionPlanModal } from './TacticalActionPlanModal';
 import { UserAuthButton } from './UserAuthButton';
 import { CloudSyncButton } from './CloudSyncButton';
 import { sound } from '../utils/sound';
@@ -134,6 +136,7 @@ export const MobileWorkoutLogger: React.FC = () => {
     getWorkoutProgram(selectedType)
   );
   const [soundEnabled, setSoundEnabled] = useState<boolean>(sound.isEnabled());
+  const [showTacticalPlanModal, setShowTacticalPlanModal] = useState<boolean>(false);
 
   // Morning Weight (AM Weigh-In) State synced with Transformation / Nutrition data
   const [transData, setTransData] = useState<{
@@ -452,6 +455,19 @@ export const MobileWorkoutLogger: React.FC = () => {
               ) : (
                 <VolumeX className="w-4 h-4 text-slate-400" />
               )}
+            </button>
+          </div>
+        </div>
+
+        <div className="border-t border-slate-100 bg-slate-50/90">
+          <div className="max-w-2xl mx-auto px-4 py-1.5">
+            <button
+              type="button"
+              onClick={() => setShowTacticalPlanModal(true)}
+              className="w-full py-2 px-3 text-xs font-bold rounded-xl text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-2xs active:scale-[0.99]"
+            >
+              <Compass className="w-4 h-4 text-blue-600" />
+              <span>Tactical Action Plan</span>
             </button>
           </div>
         </div>
@@ -877,6 +893,12 @@ export const MobileWorkoutLogger: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* View-Only Tactical Action Plan Popup */}
+      <TacticalActionPlanModal
+        isOpen={showTacticalPlanModal}
+        onClose={() => setShowTacticalPlanModal(false)}
+      />
     </div>
   );
 };
