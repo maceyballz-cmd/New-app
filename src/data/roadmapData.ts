@@ -1,4 +1,15 @@
-import { PROGRESSION_ROADMAP, ProgressionStep } from './programData';
+import { PROGRESSION_ROADMAP, ProgressionStep, DEFAULT_ROADMAP_PATH_TITLE } from './programData';
+
+export interface SkillLadder {
+  id: string;
+  name: string;
+  steps: ProgressionStep[];
+  activeStepId: number;
+  regressionStepId?: number | null;
+  attemptStepId?: number | null;
+  currentTitle?: string;
+  isPrimary?: boolean;
+}
 
 export interface RoadmapGoal {
   id: string;
@@ -237,6 +248,9 @@ export const STORAGE_CURRENT_STEP_KEY = 'planche_roadmap_active_step_v3';
 export const STORAGE_STEPS_KEY = 'planche_roadmap_steps_v3';
 export const STORAGE_DIRECTIVES_KEY = 'planche_roadmap_directives_v3';
 export const STORAGE_NEXT_STEPS_HEADER_KEY = 'planche_roadmap_next_steps_header_v3';
+export const STORAGE_SKILL_LADDERS_KEY = 'planche_roadmap_skill_ladders_v1';
+export const STORAGE_ACTIVE_SKILL_ID_KEY = 'planche_roadmap_active_skill_id_v1';
+export const DEFAULT_PRIMARY_SKILL_ID = 'skill-planche';
 
 export const getDefaultNextStepsHeader = (
   stepNum: number,
@@ -395,3 +409,82 @@ export function saveStoredNextStepsHeader(
     // ignore
   }
 }
+
+export function getDefaultSkillLadders(): SkillLadder[] {
+  return [
+    {
+      id: DEFAULT_PRIMARY_SKILL_ID,
+      name: 'Straddle Planche',
+      steps: getStoredRoadmapSteps(),
+      activeStepId: getStoredActiveStepId(3),
+      regressionStepId: null,
+      attemptStepId: null,
+      currentTitle: DEFAULT_ROADMAP_PATH_TITLE,
+      isPrimary: true,
+    },
+  ];
+}
+
+export function getStoredSkillLadders(): SkillLadder[] {
+  if (typeof window === 'undefined') return getDefaultSkillLadders();
+  try {
+    const saved = localStorage.getItem(STORAGE_SKILL_LADDERS_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const sanitized = parsed
+          .filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string')
+          .map((item) => ({
+            ...item,
+            steps: Array.isArray(item.steps) && item.steps.length > 0 ? item.steps : PROGRESSION_ROADMAP,
+            activeStepId:
+              typeof item.activeStepId === 'number' && item.activeStepId >= 1 ? item.activeStepId : 1,
+            regressionStepId:
+              typeof item.regressionStepId === 'number' ? item.regressionStepId : null,
+            attemptStepId:
+              typeof item.attemptStepId === 'number' ? item.attemptStepId : null,
+            currentTitle:
+              typeof item.currentTitle === 'string' && item.currentTitle.trim()
+                ? item.currentTitle
+                : `Current ${item.name} Progression`,
+          })) as SkillLadder[];
+        if (sanitized.length > 0) return sanitized;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return getDefaultSkillLadders();
+}
+
+export function saveStoredSkillLadders(ladders: SkillLadder[], emitEvent: boolean = true): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_SKILL_LADDERS_KEY, JSON.stringify(ladders));
+    if (emitEvent) emitRoadmapDataUpdated();
+  } catch {
+    // ignore
+  }
+}
+
+export function getStoredActiveSkillId(fallbackId: string = DEFAULT_PRIMARY_SKILL_ID): string {
+  if (typeof window === 'undefined') return fallbackId;
+  try {
+    const saved = localStorage.getItem(STORAGE_ACTIVE_SKILL_ID_KEY);
+    if (saved && saved.trim()) return saved;
+  } catch {
+    // ignore
+  }
+  return fallbackId;
+}
+
+export function saveStoredActiveSkillId(skillId: string, emitEvent: boolean = true): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_ACTIVE_SKILL_ID_KEY, skillId);
+    if (emitEvent) emitRoadmapDataUpdated();
+  } catch {
+    // ignore
+  }
+}
+

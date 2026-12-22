@@ -11,6 +11,8 @@ import {
   RoadmapGoal,
   NextStepDirective,
   NextStepsHeaderData,
+  SkillLadder,
+  DEFAULT_PRIMARY_SKILL_ID,
   DEFAULT_ROADMAP_GOALS,
   DEFAULT_NEXT_STEP_DIRECTIVES,
   getDefaultNextStepsHeader,
@@ -24,6 +26,10 @@ import {
   saveStoredNextStepDirectives,
   getStoredNextStepsHeader,
   saveStoredNextStepsHeader,
+  getStoredSkillLadders,
+  saveStoredSkillLadders,
+  getStoredActiveSkillId,
+  saveStoredActiveSkillId,
 } from '../data/roadmapData';
 import { useSync } from '../context/SyncContext';
 import {
@@ -49,6 +55,8 @@ import {
   CheckSquare,
   Square,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Info,
   Edit3,
   X,
@@ -56,6 +64,7 @@ import {
   GripVertical,
   ArrowUp,
   ArrowDown,
+  Layers,
 } from 'lucide-react';
 import { sound } from '../utils/sound';
 import confetti from 'canvas-confetti';
@@ -94,39 +103,151 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   };
 
   // -------------------------------------------------------------
-  // 1. STEPS (PROGRESSION PATH) STATE
+  // 1. MULTI-SKILL LADDERS & STEPS (PROGRESSION PATH) STATE
   // -------------------------------------------------------------
-  const [steps, setSteps] = useState<ProgressionStep[]>(() => getStoredRoadmapSteps());
+  const [skillLadders, setSkillLadders] = useState<SkillLadder[]>(() => getStoredSkillLadders());
+  const [activeSkillId, setActiveSkillId] = useState<string>(() => {
+    const initialLadders = getStoredSkillLadders();
+    const savedId = getStoredActiveSkillId(initialLadders[0]?.id || DEFAULT_PRIMARY_SKILL_ID);
+    return initialLadders.some((l) => l.id === savedId)
+      ? savedId
+      : initialLadders[0]?.id || DEFAULT_PRIMARY_SKILL_ID;
+  });
 
-  const [activeStepId, setActiveStepId] = useState<number>(() =>
-    getStoredActiveStepId(getStoredRoadmapPathFocus(3).workingStepId)
+  const activeSkill = useMemo(
+    () => skillLadders.find((s) => s.id === activeSkillId) || skillLadders[0],
+    [skillLadders, activeSkillId]
   );
 
-  const [pathFocus, setPathFocus] = useState<RoadmapPathFocus>(() =>
-    getStoredRoadmapPathFocus(activeStepId)
-  );
+  const [steps, setSteps] = useState<ProgressionStep[]>(() => {
+    const initialLadders = getStoredSkillLadders();
+    const savedId = getStoredActiveSkillId(initialLadders[0]?.id || DEFAULT_PRIMARY_SKILL_ID);
+    const matched = initialLadders.find((l) => l.id === savedId) || initialLadders[0];
+    return matched ? matched.steps : getStoredRoadmapSteps();
+  });
+
+  const [activeStepId, setActiveStepId] = useState<number>(() => {
+    const initialLadders = getStoredSkillLadders();
+    const savedId = getStoredActiveSkillId(initialLadders[0]?.id || DEFAULT_PRIMARY_SKILL_ID);
+    const matched = initialLadders.find((l) => l.id === savedId) || initialLadders[0];
+    return matched ? matched.activeStepId : getStoredActiveStepId(getStoredRoadmapPathFocus(3).workingStepId);
+  });
+
+  const [pathFocus, setPathFocus] = useState<RoadmapPathFocus>(() => {
+    const initialLadders = getStoredSkillLadders();
+    const savedId = getStoredActiveSkillId(initialLadders[0]?.id || DEFAULT_PRIMARY_SKILL_ID);
+    const matched = initialLadders.find((l) => l.id === savedId) || initialLadders[0];
+    const storedFocus = getStoredRoadmapPathFocus(matched?.activeStepId || 3);
+    if (matched) {
+      return {
+        currentTitle: matched.currentTitle || storedFocus.currentTitle || `Current ${matched.name} Progression`,
+        workingStepId: matched.activeStepId,
+        regressionStepId:
+          typeof matched.regressionStepId === 'number' ? matched.regressionStepId : null,
+        attemptStepId:
+          typeof matched.attemptStepId === 'number' ? matched.attemptStepId : null,
+      };
+    }
+    return storedFocus;
+  });
+
+  const activeSkillIdRef = useRef(activeSkillId);
+  useEffect(() => {
+    activeSkillIdRef.current = activeSkillId;
+  }, [activeSkillId]);
+
+  const skillLaddersRef = useRef(skillLadders);
+  useEffect(() => {
+    skillLaddersRef.current = skillLadders;
+  }, [skillLadders]);
+
   const focusSyncTimerRef = useRef<number | null>(null);
+
+  const persistSkillLadders = (
+    nextLadders: SkillLadder[],
+    nextActiveSkillId: string = activeSkillIdRef.current,
+    options?: { syncSteps?: ProgressionStep[]; emitLegacy?: boolean; immediateCloud?: boolean }
+  ) => {
+    setSkillLadders(nextLadders);
+    saveStoredSkillLadders(nextLadders, false);
+    const activeObj = nextLadders.find((l) => l.id === nextActiveSkillId) || nextLadders[0];
+    if (activeObj) {
+      saveStoredRoadmapSteps(activeObj.steps, false);
+      saveStoredActiveStepId(activeObj.activeStepId, false);
+    }
+    if (options?.emitLegacy !== false) {
+      window.dispatchEvent(new Event('planche_roadmap_data_updated'));
+    }
+    void saveRoadmapPlanDataToCloud({
+      skillLadders: nextLadders,
+      activeSkillId: nextActiveSkillId,
+      ...(options?.syncSteps ? { steps: options.syncSteps } : activeObj ? { steps: activeObj.steps } : {}),
+    });
+  };
 
   const persistPathFocus = (next: RoadmapPathFocus, immediateCloud: boolean = false) => {
     setPathFocus(next);
     saveStoredRoadmapPathFocus(next);
+    const currentSkillId = activeSkillIdRef.current;
+    const nextLadders = skillLaddersRef.current.map((ladder) =>
+      ladder.id === currentSkillId
+        ? {
+            ...ladder,
+            currentTitle: next.currentTitle,
+            activeStepId: next.workingStepId,
+            regressionStepId:
+              typeof next.regressionStepId === 'number' ? next.regressionStepId : null,
+            attemptStepId:
+              typeof next.attemptStepId === 'number' ? next.attemptStepId : null,
+          }
+        : ladder
+    );
+    setSkillLadders(nextLadders);
+    saveStoredSkillLadders(nextLadders, false);
     window.dispatchEvent(new Event('planche_roadmap_focus_updated'));
     if (focusSyncTimerRef.current) {
       clearTimeout(focusSyncTimerRef.current);
       focusSyncTimerRef.current = null;
     }
     if (immediateCloud) {
-      saveRoadmapPathFocusToCloud(next);
+      void saveRoadmapPathFocusToCloud(next);
+      void saveRoadmapPlanDataToCloud({ skillLadders: nextLadders, activeSkillId: currentSkillId });
     } else {
       focusSyncTimerRef.current = window.setTimeout(() => {
-        saveRoadmapPathFocusToCloud(next);
+        void saveRoadmapPathFocusToCloud(next);
+        void saveRoadmapPlanDataToCloud({ skillLadders: nextLadders, activeSkillId: currentSkillId });
       }, 600);
     }
   };
 
+  const handleSelectSkill = (skillId: string) => {
+    const target = skillLadders.find((s) => s.id === skillId);
+    if (!target) return;
+    setActiveSkillId(target.id);
+    activeSkillIdRef.current = target.id;
+    saveStoredActiveSkillId(target.id, false);
+    setSteps(target.steps);
+    saveStoredRoadmapSteps(target.steps, false);
+    setActiveStepId(target.activeStepId);
+    saveStoredActiveStepId(target.activeStepId, false);
+    const nextFocus: RoadmapPathFocus = {
+      currentTitle: target.currentTitle || `Current ${target.name} Progression`,
+      workingStepId: target.activeStepId,
+      regressionStepId:
+        typeof target.regressionStepId === 'number' ? target.regressionStepId : null,
+      attemptStepId:
+        typeof target.attemptStepId === 'number' ? target.attemptStepId : null,
+    };
+    setPathFocus(nextFocus);
+    saveStoredRoadmapPathFocus(nextFocus);
+    window.dispatchEvent(new Event('planche_roadmap_focus_updated'));
+    void saveRoadmapPathFocusToCloud(nextFocus);
+    void saveRoadmapPlanDataToCloud({ activeSkillId: target.id, steps: target.steps });
+  };
+
   const selectWorkingStep = (stepNumber: number, toastMsg?: string) => {
     setActiveStepId(stepNumber);
-    saveStoredActiveStepId(stepNumber);
+    saveStoredActiveStepId(stepNumber, false);
     const updated: RoadmapPathFocus = {
       ...pathFocus,
       workingStepId: stepNumber,
@@ -142,10 +263,43 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
       const latest = getStoredRoadmapPathFocus(3);
       setPathFocus(latest);
       setActiveStepId(latest.workingStepId);
+      setSkillLadders((prev) =>
+        prev.map((l) =>
+          l.id === activeSkillIdRef.current
+            ? {
+                ...l,
+                currentTitle: latest.currentTitle,
+                activeStepId: latest.workingStepId,
+                regressionStepId:
+                  typeof latest.regressionStepId === 'number' ? latest.regressionStepId : null,
+                attemptStepId:
+                  typeof latest.attemptStepId === 'number' ? latest.attemptStepId : null,
+              }
+            : l
+        )
+      );
     };
     const handleDataUpdated = () => {
-      setSteps(getStoredRoadmapSteps());
-      setActiveStepId(getStoredActiveStepId(getStoredRoadmapPathFocus(3).workingStepId));
+      const latestLadders = getStoredSkillLadders();
+      const latestActiveId = getStoredActiveSkillId(
+        activeSkillIdRef.current || latestLadders[0]?.id || DEFAULT_PRIMARY_SKILL_ID
+      );
+      const matchedSkill =
+        latestLadders.find((l) => l.id === latestActiveId) || latestLadders[0];
+      setSkillLadders(latestLadders);
+      if (matchedSkill) {
+        setActiveSkillId(matchedSkill.id);
+        setSteps(matchedSkill.steps);
+        setActiveStepId(matchedSkill.activeStepId);
+        setPathFocus((prev) => ({
+          currentTitle: matchedSkill.currentTitle || prev.currentTitle || `Current ${matchedSkill.name} Progression`,
+          workingStepId: matchedSkill.activeStepId,
+          regressionStepId:
+            typeof matchedSkill.regressionStepId === 'number' ? matchedSkill.regressionStepId : null,
+          attemptStepId:
+            typeof matchedSkill.attemptStepId === 'number' ? matchedSkill.attemptStepId : null,
+        }));
+      }
       setGoals(getStoredRoadmapGoals());
       setDirectives(getStoredNextStepDirectives());
       setCustomNextStepsHeader(getStoredNextStepsHeader());
@@ -186,8 +340,12 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
   const saveSteps = (updated: ProgressionStep[]) => {
     setSteps(updated);
-    saveStoredRoadmapSteps(updated);
-    void saveRoadmapPlanDataToCloud({ steps: updated });
+    saveStoredRoadmapSteps(updated, false);
+    const currentSkillId = activeSkillIdRef.current;
+    const nextLadders = skillLaddersRef.current.map((l) =>
+      l.id === currentSkillId ? { ...l, steps: updated } : l
+    );
+    persistSkillLadders(nextLadders, currentSkillId, { syncSteps: updated });
   };
 
   useEffect(() => {
@@ -333,6 +491,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   };
 
   const handleStepDragOver = (e: React.DragEvent<HTMLElement>, index: number) => {
+    if (draggedStepIndex === null) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     if (dragOverStepIndex !== index) {
@@ -341,6 +500,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   };
 
   const handleStepDrop = (e: React.DragEvent<HTMLElement>, toIndex: number) => {
+    if (draggedStepIndex === null) return;
     e.preventDefault();
     const rawIdx = e.dataTransfer.getData('text/plain');
     const fromIndex =
@@ -385,6 +545,370 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
       handleReorderSteps(draggedStepIndex, dragOverStepIndex);
     }
     clearDragState();
+  };
+
+  // Skill Tabs Drag & Drop + Add / Edit Skill Modal State
+  const [draggedSkillIndex, setDraggedSkillIndex] = useState<number | null>(null);
+  const [dragOverSkillIndex, setDragOverSkillIndex] = useState<number | null>(null);
+
+  const handleReorderSkills = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= skillLadders.length ||
+      toIndex >= skillLadders.length
+    ) {
+      return;
+    }
+    const reordered = [...skillLadders];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    persistSkillLadders(reordered, activeSkillIdRef.current);
+    sound.playSuccessChime();
+    showToast(`Moved "${moved.name}" skill tab to position ${toIndex + 1}!`);
+  };
+
+  const clearSkillTabDragState = () => {
+    setDraggedSkillIndex(null);
+    setDragOverSkillIndex(null);
+  };
+
+  const handleSkillTabTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    if (draggedSkillIndex === null) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const el = document.elementFromPoint(touch.clientX, touch.clientY) as HTMLElement | null;
+    const targetTab = el?.closest('[data-skill-tab-index]');
+    if (targetTab) {
+      const idxAttr = targetTab.getAttribute('data-skill-tab-index');
+      if (idxAttr !== null) {
+        const parsed = parseInt(idxAttr, 10);
+        if (!Number.isNaN(parsed) && parsed !== dragOverSkillIndex) {
+          setDragOverSkillIndex(parsed);
+        }
+      }
+    }
+  };
+
+  const handleSkillTabTouchEnd = () => {
+    if (
+      draggedSkillIndex !== null &&
+      dragOverSkillIndex !== null &&
+      draggedSkillIndex !== dragOverSkillIndex
+    ) {
+      handleReorderSkills(draggedSkillIndex, dragOverSkillIndex);
+    }
+    clearSkillTabDragState();
+  };
+
+  interface DraftProgressionRow {
+    rowId: string;
+    name: string;
+    subtitle: string;
+    description: string;
+    criteriaText: string;
+    tips: string;
+  }
+
+  const SKILL_STARTER_PRESETS: Record<string, Array<{ name: string; subtitle: string; criteriaText: string }>> = {
+    'Front Lever': [
+      { name: 'Tuck Front Lever', subtitle: 'Knees tucked tight, flat horizontal torso', criteriaText: '15s unbroken hold, locked elbows' },
+      { name: 'Advanced Tuck Front Lever', subtitle: 'Hips opened to 90°, flat lower back', criteriaText: '10–12s unbroken hold, depressed scapulae' },
+      { name: 'Straddle Front Lever', subtitle: 'Wide straddle legs, body dead horizontal', criteriaText: '6–8s clean horizontal hold' },
+      { name: 'Full Front Lever', subtitle: 'Legs together, straight body line', criteriaText: '5s unbroken horizontal hold' },
+    ],
+    'Handstand Push-Up': [
+      { name: 'Pike Push-Up', subtitle: 'Hips high, vertical head-to-floor path', criteriaText: '3×10 strict reps, elbows tucked' },
+      { name: 'Elevated Deficit Pike Push-Up', subtitle: 'Feet elevated on box, deep ROM', criteriaText: '3×8 controlled reps' },
+      { name: 'Chest-to-Wall HSPU', subtitle: 'Hollow body against wall, full lockout', criteriaText: '5 strict reps cleanly' },
+      { name: 'Freestanding HSPU', subtitle: 'Unassisted balance & overhead press', criteriaText: '1 clean full-ROM rep' },
+    ],
+    'Back Lever': [
+      { name: 'German Hang', subtitle: 'Passive shoulder extension conditioning', criteriaText: '30s pain-free hold' },
+      { name: 'Tuck Back Lever', subtitle: 'Knees tucked, back flat horizontally', criteriaText: '15s locked-arm hold' },
+      { name: 'Straddle Back Lever', subtitle: 'Wide straddle, full scapular retraction', criteriaText: '8s horizontal hold' },
+      { name: 'Full Back Lever', subtitle: 'Straight line from wrists to toes', criteriaText: '5–8s clean hold' },
+    ],
+    'L-Sit / V-Sit': [
+      { name: 'Tuck L-Sit', subtitle: 'Hips lifted, shoulders depressed down', criteriaText: '20s unbroken hold' },
+      { name: 'Full L-Sit', subtitle: 'Legs straight at 90°, locked elbows', criteriaText: '15s clean hold' },
+      { name: 'High V-Sit', subtitle: 'Compressed hips lifted past 45°', criteriaText: '8s unbroken compression hold' },
+    ],
+  };
+
+  const makeDraftRow = (seed?: Partial<DraftProgressionRow>): DraftProgressionRow => ({
+    rowId: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: seed?.name || '',
+    subtitle: seed?.subtitle || '',
+    description: seed?.description || '',
+    criteriaText: seed?.criteriaText || '',
+    tips: seed?.tips || '',
+  });
+
+  const [isSkillModalOpen, setIsSkillModalOpen] = useState<boolean>(false);
+  const [editingSkillId, setEditingSkillId] = useState<string | null>(null);
+  const [skillNameInput, setSkillNameInput] = useState<string>('');
+  const [draftRows, setDraftRows] = useState<DraftProgressionRow[]>([]);
+  const [draftActiveRowIdx, setDraftActiveRowIdx] = useState<number>(0);
+  const [expandedDraftRowIds, setExpandedDraftRowIds] = useState<Record<string, boolean>>({});
+  const [draggedDraftIdx, setDraggedDraftIdx] = useState<number | null>(null);
+  const [dragOverDraftIdx, setDragOverDraftIdx] = useState<number | null>(null);
+
+  const openAddSkillModal = () => {
+    setEditingSkillId(null);
+    setSkillNameInput('');
+    const starterRows = [makeDraftRow(), makeDraftRow(), makeDraftRow()];
+    setDraftRows(starterRows);
+    setDraftActiveRowIdx(0);
+    setExpandedDraftRowIds({});
+    setDraggedDraftIdx(null);
+    setDragOverDraftIdx(null);
+    setIsSkillModalOpen(true);
+  };
+
+  const openEditSkillModal = (skill: SkillLadder) => {
+    setEditingSkillId(skill.id);
+    setSkillNameInput(skill.name);
+    const ordered = [...skill.steps].sort((a, b) => a.step - b.step);
+    const rows = ordered.map((s) =>
+      makeDraftRow({
+        name: s.name,
+        subtitle: s.subtitle,
+        description: s.description,
+        criteriaText: s.criteria.join('\n'),
+        tips: s.tips,
+      })
+    );
+    const activeIdx = Math.max(
+      0,
+      ordered.findIndex((s) => s.step === skill.activeStepId)
+    );
+    setDraftRows(rows.length > 0 ? rows : [makeDraftRow()]);
+    setDraftActiveRowIdx(activeIdx);
+    setExpandedDraftRowIds({});
+    setDraggedDraftIdx(null);
+    setDragOverDraftIdx(null);
+    setIsSkillModalOpen(true);
+  };
+
+  const applySkillPreset = (presetName: string) => {
+    const presetSteps = SKILL_STARTER_PRESETS[presetName];
+    if (!presetSteps) return;
+    setSkillNameInput(presetName);
+    setDraftRows(presetSteps.map((p) => makeDraftRow(p)));
+    setDraftActiveRowIdx(0);
+    setExpandedDraftRowIds({});
+  };
+
+  const toggleDraftRowExpanded = (rowId: string) => {
+    setExpandedDraftRowIds((prev) => ({ ...prev, [rowId]: !prev[rowId] }));
+  };
+
+  const updateDraftRow = (rowId: string, patch: Partial<DraftProgressionRow>) => {
+    setDraftRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, ...patch } : r)));
+  };
+
+  const addDraftRow = () => {
+    const created = makeDraftRow();
+    setDraftRows((prev) => [...prev, created]);
+  };
+
+  const removeDraftRow = (idx: number) => {
+    if (draftRows.length <= 1) {
+      showToast('Keep at least 1 progression step for the skill.');
+      return;
+    }
+    setDraftRows((prev) => prev.filter((_, i) => i !== idx));
+    setDraftActiveRowIdx((prevActive) => {
+      if (idx === prevActive) return Math.max(0, prevActive - 1);
+      if (idx < prevActive) return prevActive - 1;
+      return prevActive;
+    });
+  };
+
+  const reorderDraftRows = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= draftRows.length ||
+      toIndex >= draftRows.length
+    ) {
+      return;
+    }
+    const activeRowId = draftRows[draftActiveRowIdx]?.rowId;
+    const reordered = [...draftRows];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+    setDraftRows(reordered);
+    if (activeRowId) {
+      const nextActiveIdx = reordered.findIndex((r) => r.rowId === activeRowId);
+      if (nextActiveIdx >= 0) setDraftActiveRowIdx(nextActiveIdx);
+    }
+  };
+
+  const handleDraftTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    if (draggedDraftIdx === null) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const el = document.elementFromPoint(touch.clientX, touch.clientY) as HTMLElement | null;
+    const targetRow = el?.closest('[data-draft-row-index]');
+    if (targetRow) {
+      const idxAttr = targetRow.getAttribute('data-draft-row-index');
+      if (idxAttr !== null) {
+        const parsed = parseInt(idxAttr, 10);
+        if (!Number.isNaN(parsed) && parsed !== dragOverDraftIdx) {
+          setDragOverDraftIdx(parsed);
+        }
+      }
+    }
+  };
+
+  const handleDraftTouchEnd = () => {
+    if (
+      draggedDraftIdx !== null &&
+      dragOverDraftIdx !== null &&
+      draggedDraftIdx !== dragOverDraftIdx
+    ) {
+      reorderDraftRows(draggedDraftIdx, dragOverDraftIdx);
+    }
+    setDraggedDraftIdx(null);
+    setDragOverDraftIdx(null);
+  };
+
+  const handleSaveSkillModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = skillNameInput.trim();
+    if (!trimmedName) {
+      showToast('Please enter a skill name.');
+      return;
+    }
+    const activeRowId = draftRows[draftActiveRowIdx]?.rowId;
+    const validRows = draftRows.filter((r) => r.name.trim().length > 0);
+    if (validRows.length === 0) {
+      showToast('Add at least one progression step name.');
+      return;
+    }
+    const activeValidIdx = activeRowId
+      ? validRows.findIndex((r) => r.rowId === activeRowId)
+      : -1;
+    const resolvedActiveStepId = activeValidIdx >= 0 ? activeValidIdx + 1 : 1;
+
+    const builtSteps: ProgressionStep[] = validRows.map((row, idx) => ({
+      step: idx + 1,
+      name: row.name.trim(),
+      subtitle: row.subtitle.trim(),
+      description: row.description.trim(),
+      criteria: row.criteriaText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0),
+      tips: row.tips.trim(),
+      isCurrent: idx + 1 === resolvedActiveStepId,
+    }));
+
+    if (editingSkillId) {
+      const nextLadders = skillLadders.map((l) =>
+        l.id === editingSkillId
+          ? {
+              ...l,
+              name: trimmedName,
+              steps: builtSteps,
+              activeStepId: resolvedActiveStepId,
+              regressionStepId: null,
+              attemptStepId: null,
+              currentTitle:
+                l.currentTitle && l.currentTitle !== `Current ${l.name} Progression`
+                  ? l.currentTitle
+                  : `Current ${trimmedName} Progression`,
+            }
+          : l
+      );
+      persistSkillLadders(nextLadders, activeSkillIdRef.current, {
+        syncSteps: editingSkillId === activeSkillIdRef.current ? builtSteps : undefined,
+      });
+      if (editingSkillId === activeSkillIdRef.current) {
+        const updatedSkill = nextLadders.find((l) => l.id === editingSkillId);
+        setSteps(builtSteps);
+        setActiveStepId(resolvedActiveStepId);
+        const nextFocus: RoadmapPathFocus = {
+          currentTitle: updatedSkill?.currentTitle || `Current ${trimmedName} Progression`,
+          workingStepId: resolvedActiveStepId,
+          regressionStepId: null,
+          attemptStepId: null,
+        };
+        setPathFocus(nextFocus);
+        saveStoredRoadmapPathFocus(nextFocus);
+        window.dispatchEvent(new Event('planche_roadmap_focus_updated'));
+        void saveRoadmapPathFocusToCloud(nextFocus);
+      }
+      sound.playSuccessChime();
+      showToast(`Skill "${trimmedName}" updated (${builtSteps.length} progressions)!`);
+    } else {
+      const newSkillId = `skill-${Date.now()}`;
+      const newSkill: SkillLadder = {
+        id: newSkillId,
+        name: trimmedName,
+        steps: builtSteps,
+        activeStepId: resolvedActiveStepId,
+        regressionStepId: null,
+        attemptStepId: null,
+        currentTitle: `Current ${trimmedName} Progression`,
+      };
+      const nextLadders = [...skillLadders, newSkill];
+      setActiveSkillId(newSkillId);
+      activeSkillIdRef.current = newSkillId;
+      saveStoredActiveSkillId(newSkillId, false);
+      setSteps(builtSteps);
+      setActiveStepId(resolvedActiveStepId);
+      const nextFocus: RoadmapPathFocus = {
+        currentTitle: newSkill.currentTitle || `Current ${trimmedName} Progression`,
+        workingStepId: resolvedActiveStepId,
+        regressionStepId: null,
+        attemptStepId: null,
+      };
+      setPathFocus(nextFocus);
+      saveStoredRoadmapPathFocus(nextFocus);
+      persistSkillLadders(nextLadders, newSkillId, { syncSteps: builtSteps });
+      window.dispatchEvent(new Event('planche_roadmap_focus_updated'));
+      void saveRoadmapPathFocusToCloud(nextFocus);
+      sound.playSuccessChime();
+      showToast(`Added "${trimmedName}" with ${builtSteps.length} progressions!`);
+    }
+
+    setIsSkillModalOpen(false);
+    setEditingSkillId(null);
+  };
+
+  const handleDeleteSkill = (skillId: string) => {
+    if (skillLadders.length <= 1) {
+      showToast('You must keep at least 1 skill ladder.');
+      return;
+    }
+    const target = skillLadders.find((s) => s.id === skillId);
+    const remaining = skillLadders.filter((s) => s.id !== skillId);
+    const nextActiveSkill =
+      skillId === activeSkillIdRef.current ? remaining[0] : remaining.find((s) => s.id === activeSkillIdRef.current) || remaining[0];
+    setActiveSkillId(nextActiveSkill.id);
+    activeSkillIdRef.current = nextActiveSkill.id;
+    saveStoredActiveSkillId(nextActiveSkill.id, false);
+    setSteps(nextActiveSkill.steps);
+    setActiveStepId(nextActiveSkill.activeStepId);
+    const nextFocus: RoadmapPathFocus = {
+      currentTitle: nextActiveSkill.currentTitle || `Current ${nextActiveSkill.name} Progression`,
+      workingStepId: nextActiveSkill.activeStepId,
+      regressionStepId:
+        typeof nextActiveSkill.regressionStepId === 'number' ? nextActiveSkill.regressionStepId : null,
+      attemptStepId:
+        typeof nextActiveSkill.attemptStepId === 'number' ? nextActiveSkill.attemptStepId : null,
+    };
+    setPathFocus(nextFocus);
+    saveStoredRoadmapPathFocus(nextFocus);
+    persistSkillLadders(remaining, nextActiveSkill.id, { syncSteps: nextActiveSkill.steps });
+    window.dispatchEvent(new Event('planche_roadmap_focus_updated'));
+    void saveRoadmapPathFocusToCloud(nextFocus);
+    showToast(`Removed "${target?.name || 'skill'}" ladder.`);
   };
 
   // Step Editing Modals
@@ -484,7 +1008,7 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
 
   const handleDeleteStep = (stepNumber: number) => {
     if (steps.length <= 1) {
-      alert('You must have at least 1 step in the roadmap.');
+      showToast('You must have at least 1 step in the roadmap.');
       return;
     }
     const deletedIdx = sortedSteps.findIndex((s) => s.step === stepNumber);
@@ -498,6 +1022,11 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
   };
 
   const handleResetSteps = () => {
+    const isPlanche = activeSkill?.id === DEFAULT_PRIMARY_SKILL_ID || activeSkill?.isPrimary;
+    if (!isPlanche) {
+      showToast('Default curriculum reset is only available for Straddle Planche.');
+      return;
+    }
     saveSteps(PROGRESSION_ROADMAP);
     setActiveStepId(3);
     persistPathFocus(
@@ -941,7 +1470,16 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={openAddSkillModal}
+                className="px-3.5 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Skill</span>
+              </button>
+
               <button
                 type="button"
                 onClick={openAddStepModal}
@@ -954,12 +1492,140 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
               <button
                 type="button"
                 onClick={handleResetSteps}
-                title="Reset all progression steps back to original curriculum"
+                title="Reset Straddle Planche steps back to original curriculum"
                 className="p-2 text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer border border-slate-200"
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
             </div>
+          </div>
+
+          {/* Clickable & Moveable Skill Ladder Tabs */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-slate-50/70 border border-slate-200/90 rounded-2xl p-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1 shrink-0">
+                <Layers className="w-3.5 h-3.5 text-slate-400" />
+                <span>Skills</span>
+              </span>
+
+              {skillLadders.map((skill, idx) => {
+                const isSelected = skill.id === activeSkill?.id;
+                const isDraggingSkill = draggedSkillIndex === idx;
+                const isDropTargetSkill =
+                  dragOverSkillIndex === idx &&
+                  draggedSkillIndex !== null &&
+                  draggedSkillIndex !== idx;
+
+                return (
+                  <div
+                    key={skill.id}
+                    data-skill-tab-index={idx}
+                    draggable
+                    onDragStart={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target && target.closest('button')) {
+                        e.preventDefault();
+                        return;
+                      }
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', `skill:${idx}`);
+                      setDraggedSkillIndex(idx);
+                      setDragOverSkillIndex(idx);
+                    }}
+                    onDragOver={(e) => {
+                      if (draggedSkillIndex === null) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverSkillIndex !== idx) setDragOverSkillIndex(idx);
+                    }}
+                    onDrop={(e) => {
+                      if (draggedSkillIndex === null) return;
+                      e.preventDefault();
+                      handleReorderSkills(draggedSkillIndex, idx);
+                      clearSkillTabDragState();
+                    }}
+                    onDragEnd={clearSkillTabDragState}
+                    className={`inline-flex items-center gap-1.5 pl-1.5 pr-1.5 py-1.5 rounded-xl border transition-all select-none ${
+                      isDropTargetSkill
+                        ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500/30'
+                        : isDraggingSkill
+                        ? 'opacity-50 border-dashed border-blue-400 bg-white'
+                        : isSelected
+                        ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-800 hover:border-slate-300'
+                    }`}
+                  >
+                    <span
+                      onTouchStart={() => {
+                        setDraggedSkillIndex(idx);
+                        setDragOverSkillIndex(idx);
+                      }}
+                      onTouchMove={handleSkillTabTouchMove}
+                      onTouchEnd={handleSkillTabTouchEnd}
+                      title="Drag to reorder skill"
+                      className={`cursor-grab active:cursor-grabbing touch-none ${
+                        isSelected ? 'text-blue-200 hover:text-white' : 'text-slate-400 hover:text-slate-600'
+                      }`}
+                    >
+                      <GripVertical className="w-3.5 h-3.5" />
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSkill(skill.id)}
+                      className="flex items-center gap-1.5 text-xs font-bold cursor-pointer focus:outline-none"
+                    >
+                      <span className="truncate max-w-[160px]">{skill.name}</span>
+                      <span
+                        className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-md tabular-nums ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {skill.steps.length}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openEditSkillModal(skill)}
+                      title={`Edit ${skill.name} & progressions`}
+                      aria-label={`Edit ${skill.name}`}
+                      className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'text-blue-100 hover:bg-white/20 hover:text-white'
+                          : 'text-slate-400 hover:bg-slate-100 hover:text-blue-600'
+                      }`}
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+
+                    {skillLadders.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSkill(skill.id)}
+                        title={`Remove ${skill.name}`}
+                        aria-label={`Delete ${skill.name}`}
+                        className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'text-blue-100 hover:bg-rose-500 hover:text-white'
+                            : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600'
+                        }`}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {skillLadders.length > 1 && (
+              <span className="text-[11px] text-slate-500 shrink-0 px-1">
+                Click to switch · Drag to reorder
+              </span>
+            )}
           </div>
 
           {/* Current Title + 3-Tier Progression Overview: Regression / Working / Attempt */}
@@ -1270,20 +1936,46 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
                       >
                         <GripVertical className="w-4 h-4" />
                       </span>
-                      <span
-                        className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                          isCurrent
-                            ? 'bg-blue-600 text-white'
-                            : isPassed
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          if (!isCurrent) {
+                            selectWorkingStep(
+                              step.step,
+                              `Working progression set to Step ${step.step}: ${step.name}`
+                            );
+                            sound.playSuccessChime();
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && !isCurrent) {
+                            e.preventDefault();
+                            selectWorkingStep(
+                              step.step,
+                              `Working progression set to Step ${step.step}: ${step.name}`
+                            );
+                            sound.playSuccessChime();
+                          }
+                        }}
+                        title={isCurrent ? 'Current working progression' : `Click to set Step ${step.step} as working progression`}
+                        className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer focus:outline-none"
                       >
-                        {step.step}
-                      </span>
-                      <span className="text-xs font-bold text-slate-900 truncate">
-                        {step.name}
-                      </span>
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                            isCurrent
+                              ? 'bg-blue-600 text-white'
+                              : isPassed
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {step.step}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {step.name}
+                        </span>
+                      </div>
                     </div>
 
                     {isDropTarget ? (
@@ -1694,6 +2386,322 @@ export const ProgressionRoadmap: React.FC<ProgressionRoadmapProps> = ({
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{isAddingStep ? 'Create Progression Step' : 'Save Step Changes'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          MODAL: ADD OR EDIT SKILL LADDER (WITH CLICKABLE & MOVEABLE PROGRESSIONS)
+          ============================================================ */}
+      {isSkillModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in"
+          onClick={() => {
+            setIsSkillModalOpen(false);
+            setEditingSkillId(null);
+          }}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 my-8 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Layers className="w-5 h-5 text-blue-600" />
+                <h3 className="text-base font-bold text-slate-900">
+                  {editingSkillId ? 'Edit Skill & Progressions' : 'Add New Skill to Ladder'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSkillModalOpen(false);
+                  setEditingSkillId(null);
+                }}
+                aria-label="Close skill modal"
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSkillModal} className="space-y-5 mt-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Skill Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Front Lever, Handstand Push-Up, Human Flag..."
+                  value={skillNameInput}
+                  onChange={(e) => setSkillNameInput(e.target.value)}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 font-bold text-sm"
+                />
+
+                {!editingSkillId && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                    <span className="text-[11px] text-slate-500 font-medium mr-1">
+                      Quick fill:
+                    </span>
+                    {Object.keys(SKILL_STARTER_PRESETS).map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => applySkillPreset(preset)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 transition-colors cursor-pointer"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block font-bold text-slate-800 text-xs">
+                      Progression Steps ({draftRows.length})
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Drag or use arrows to reorder (auto-renumbers). Click Target to set your current step, or expand a row for extra details.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addDraftRow}
+                    className="px-3 py-1.5 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 transition-colors cursor-pointer flex items-center gap-1 shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Progression</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {draftRows.map((row, idx) => {
+                    const isWorkingRow = idx === draftActiveRowIdx;
+                    const isExpanded = Boolean(expandedDraftRowIds[row.rowId]);
+                    const isDraggingRow = draggedDraftIdx === idx;
+                    const isDropTargetRow =
+                      dragOverDraftIdx === idx &&
+                      draggedDraftIdx !== null &&
+                      draggedDraftIdx !== idx;
+
+                    return (
+                      <div
+                        key={row.rowId}
+                        data-draft-row-index={idx}
+                        draggable
+                        onDragStart={(e) => {
+                          const target = e.target as HTMLElement | null;
+                          if (target && target.closest('button, input, textarea, select')) {
+                            e.preventDefault();
+                            return;
+                          }
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', `draft:${idx}`);
+                          setDraggedDraftIdx(idx);
+                          setDragOverDraftIdx(idx);
+                        }}
+                        onDragOver={(e) => {
+                          if (draggedDraftIdx === null) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dragOverDraftIdx !== idx) setDragOverDraftIdx(idx);
+                        }}
+                        onDrop={(e) => {
+                          if (draggedDraftIdx === null) return;
+                          e.preventDefault();
+                          reorderDraftRows(draggedDraftIdx, idx);
+                          setDraggedDraftIdx(null);
+                          setDragOverDraftIdx(null);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedDraftIdx(null);
+                          setDragOverDraftIdx(null);
+                        }}
+                        className={`rounded-xl border transition-all p-3 space-y-2.5 ${
+                          isDropTargetRow
+                            ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-500/30'
+                            : isDraggingRow
+                            ? 'opacity-50 border-dashed border-blue-400 bg-slate-50'
+                            : isWorkingRow
+                            ? 'border-blue-400 bg-blue-50/30'
+                            : 'border-slate-200 bg-slate-50/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            onTouchStart={() => {
+                              setDraggedDraftIdx(idx);
+                              setDragOverDraftIdx(idx);
+                            }}
+                            onTouchMove={handleDraftTouchMove}
+                            onTouchEnd={handleDraftTouchEnd}
+                            title="Drag to reorder progression"
+                            className="text-slate-400 hover:text-slate-700 cursor-grab active:cursor-grabbing touch-none shrink-0"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+
+                          <span
+                            className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                              isWorkingRow
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-white border border-slate-300 text-slate-700'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+
+                          <input
+                            type="text"
+                            placeholder={`Progression ${idx + 1} name (e.g. Tuck ${skillNameInput || 'Hold'})`}
+                            value={row.name}
+                            onChange={(e) => updateDraftRow(row.rowId, { name: e.target.value })}
+                            className="flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => setDraftActiveRowIdx(idx)}
+                            title="Mark as current working progression"
+                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                              isWorkingRow
+                                ? 'bg-blue-600 border-blue-600 text-white'
+                                : 'bg-white border-slate-200 text-slate-400 hover:text-blue-600 hover:border-blue-300'
+                            }`}
+                          >
+                            <Target className="w-3.5 h-3.5" />
+                          </button>
+
+                          <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => reorderDraftRows(idx, idx - 1)}
+                              aria-label={`Move progression ${idx + 1} up`}
+                              className="p-0.5 text-slate-500 hover:text-blue-600 rounded disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === draftRows.length - 1}
+                              onClick={() => reorderDraftRows(idx, idx + 1)}
+                              aria-label={`Move progression ${idx + 1} down`}
+                              className="p-0.5 text-slate-500 hover:text-blue-600 rounded disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => toggleDraftRowExpanded(row.rowId)}
+                            title={isExpanded ? 'Hide details' : 'Edit details (subtitle, criteria, cue)'}
+                            aria-label={isExpanded ? 'Collapse progression details' : 'Expand progression details'}
+                            className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
+                          >
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => removeDraftRow(idx)}
+                            title="Remove progression"
+                            aria-label={`Remove progression ${idx + 1}`}
+                            className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="pl-8 pt-2 border-t border-slate-200/80 grid grid-cols-1 gap-2.5">
+                            <div>
+                              <label className="block font-semibold text-slate-600 mb-1 text-[11px]">
+                                Subtitle / Posture Focus
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Knees tucked tight, horizontal back"
+                                value={row.subtitle}
+                                onChange={(e) => updateDraftRow(row.rowId, { subtitle: e.target.value })}
+                                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold text-slate-600 mb-1 text-[11px]">
+                                Biomechanical Description
+                              </label>
+                              <textarea
+                                rows={2}
+                                placeholder="Describe leverage, limb angle, or tension..."
+                                value={row.description}
+                                onChange={(e) => updateDraftRow(row.rowId, { description: e.target.value })}
+                                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <label className="block font-semibold text-slate-600 mb-1 text-[11px]">
+                                  Graduation Criteria (one per line)
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  placeholder={'10s unbroken hold\n100% locked elbows'}
+                                  value={row.criteriaText}
+                                  onChange={(e) => updateDraftRow(row.rowId, { criteriaText: e.target.value })}
+                                  className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-semibold text-slate-600 mb-1 text-[11px]">
+                                  Coaching Point / Form Cue
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  placeholder="Key cue for clean form..."
+                                  value={row.tips}
+                                  onChange={(e) => updateDraftRow(row.rowId, { tips: e.target.value })}
+                                  className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSkillModalOpen(false);
+                    setEditingSkillId(null);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{editingSkillId ? 'Save Skill Changes' : 'Create Skill Ladder'}</span>
                 </button>
               </div>
             </form>

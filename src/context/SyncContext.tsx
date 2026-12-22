@@ -46,10 +46,13 @@ import {
   RoadmapGoal,
   NextStepDirective,
   NextStepsHeaderData,
+  SkillLadder,
   saveStoredRoadmapGoals,
   saveStoredNextStepDirectives,
   saveStoredNextStepsHeader,
   saveStoredRoadmapSteps,
+  saveStoredSkillLadders,
+  saveStoredActiveSkillId,
 } from '../data/roadmapData';
 
 import {
@@ -313,6 +316,8 @@ interface SyncContextType {
     directives?: NextStepDirective[];
     nextStepsHeader?: NextStepsHeaderData | null;
     steps?: ProgressionStep[];
+    skillLadders?: SkillLadder[];
+    activeSkillId?: string;
   }) => Promise<void>;
   saveCustomWorkoutToCloud: (workout: WorkoutProgram) => Promise<void>;
 }
@@ -537,6 +542,21 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
             } catch {
               // ignore
             }
+          }
+          if (metaData?.roadmapSkillLaddersJson) {
+            try {
+              const parsedLadders = JSON.parse(metaData.roadmapSkillLaddersJson);
+              if (Array.isArray(parsedLadders) && parsedLadders.length > 0) {
+                saveStoredSkillLadders(parsedLadders, false);
+                roadmapDataChanged = true;
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (typeof metaData?.roadmapActiveSkillId === 'string' && metaData.roadmapActiveSkillId.trim()) {
+            saveStoredActiveSkillId(metaData.roadmapActiveSkillId, false);
+            roadmapDataChanged = true;
           }
           if (roadmapDataChanged) {
             window.dispatchEvent(new Event('planche_roadmap_data_updated'));
@@ -1052,6 +1072,17 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 roadmapDataChanged = true;
               }
             }
+            if (metaData?.roadmapSkillLaddersJson) {
+              const parsedLadders = JSON.parse(metaData.roadmapSkillLaddersJson);
+              if (Array.isArray(parsedLadders) && parsedLadders.length > 0) {
+                saveStoredSkillLadders(parsedLadders, false);
+                roadmapDataChanged = true;
+              }
+            }
+            if (typeof metaData?.roadmapActiveSkillId === 'string' && metaData.roadmapActiveSkillId.trim()) {
+              saveStoredActiveSkillId(metaData.roadmapActiveSkillId, false);
+              roadmapDataChanged = true;
+            }
             if (roadmapDataChanged) {
               window.dispatchEvent(new Event('planche_roadmap_data_updated'));
             }
@@ -1341,6 +1372,8 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     directives?: NextStepDirective[];
     nextStepsHeader?: NextStepsHeaderData | null;
     steps?: ProgressionStep[];
+    skillLadders?: SkillLadder[];
+    activeSkillId?: string;
   }) => {
     if (!user) return;
     try {
@@ -1364,6 +1397,12 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (data.steps !== undefined) {
         payload.roadmapStepsJson = JSON.stringify(data.steps).slice(0, 16000);
+      }
+      if (data.skillLadders !== undefined) {
+        payload.roadmapSkillLaddersJson = JSON.stringify(data.skillLadders).slice(0, 50000);
+      }
+      if (data.activeSkillId !== undefined) {
+        payload.roadmapActiveSkillId = String(data.activeSkillId).slice(0, 64);
       }
       const metaRef = doc(db, 'users', user.uid, 'transformationMeta', 'settings');
       await setDoc(metaRef, payload, { merge: true });
