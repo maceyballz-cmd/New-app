@@ -25,6 +25,7 @@ export interface Phase {
   durationEstimate: string;
   description: string;
   exercises: Exercise[];
+  isSupersetCircuit?: boolean;
 }
 
 export interface ProgressionStep {
@@ -1036,10 +1037,13 @@ export function getWorkoutProgram(type: WorkoutType): WorkoutProgram {
   return getInitialDefault(type);
 }
 
-export function saveWorkoutProgram(workout: WorkoutProgram): void {
+export function saveWorkoutProgram(workout: WorkoutProgram, emitEvent: boolean = true): void {
   if (typeof window === 'undefined') return;
   const key = `${STORAGE_KEY_PREFIX}${workout.id}`;
   localStorage.setItem(key, JSON.stringify(workout));
+  if (emitEvent) {
+    window.dispatchEvent(new Event('planche_workout_updated'));
+  }
 }
 
 export function resetWorkoutProgram(type: WorkoutType): WorkoutProgram {

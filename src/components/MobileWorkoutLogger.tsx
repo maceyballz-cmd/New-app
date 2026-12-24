@@ -76,21 +76,43 @@ const PROTOCOL_DISPLAY: Record<
 };
 
 function getSavedSetCounts(program: WorkoutProgram): { completed: number; total: number } {
-  const allExercises = program.phases.flatMap((p) => p.exercises);
-  const total = allExercises.reduce((acc, ex) => acc + (ex.defaultSets || 0), 0);
+  let total = 0;
+  let completed = 0;
+  let parsed: Record<string, boolean[]> | null = null;
   try {
     const raw = localStorage.getItem(`planche_active_progress_${program.id}`);
-    if (!raw) return { completed: 0, total };
-    const parsed = JSON.parse(raw) as Record<string, boolean[]>;
-    const completed = allExercises.reduce((acc, ex) => {
-      const arr = parsed[ex.id];
-      if (!Array.isArray(arr)) return acc;
-      return acc + arr.slice(0, ex.defaultSets || 1).filter(Boolean).length;
-    }, 0);
-    return { completed, total };
+    if (raw) parsed = JSON.parse(raw) as Record<string, boolean[]>;
   } catch {
-    return { completed: 0, total };
+    parsed = null;
   }
+
+  program.phases.forEach((phase) => {
+    const isCircuit = phase.id === 1 && Boolean(phase.isSupersetCircuit) && phase.exercises.length > 1;
+    if (isCircuit) {
+      total += 1;
+      if (parsed) {
+        const allDone = phase.exercises.every((ex) => {
+          const arr = parsed?.[ex.id];
+          const needed = ex.defaultSets || 1;
+          return Array.isArray(arr) && arr.slice(0, needed).length === needed && arr.slice(0, needed).every(Boolean);
+        });
+        if (allDone) completed += 1;
+      }
+      return;
+    }
+    phase.exercises.forEach((ex) => {
+      const needed = ex.defaultSets || 1;
+      total += needed;
+      if (parsed) {
+        const arr = parsed[ex.id];
+        if (Array.isArray(arr)) {
+          completed += arr.slice(0, needed).filter(Boolean).length;
+        }
+      }
+    });
+  });
+
+  return { completed, total };
 }
 
 function formatLbsForUnit(lbsStr: string, targetUnit: 'lbs' | 'kg'): string {

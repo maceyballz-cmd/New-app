@@ -26,6 +26,8 @@ import {
   Sparkles,
   Zap,
   Check,
+  Link2,
+  Unlink,
 } from 'lucide-react';
 import { sound } from '../utils/sound';
 
@@ -158,6 +160,27 @@ export const HeroOverview: React.FC<HeroOverviewProps> = ({
       nextPhases[phaseIndex] = { ...nextPhases[phaseIndex], [field]: value };
       return { ...prev, phases: nextPhases };
     });
+  };
+
+  const toggleWarmupSupersetCircuit = (phaseIndex: number) => {
+    if (isEditing) {
+      const nextVal = !draftWorkout.phases[phaseIndex]?.isSupersetCircuit;
+      updatePhase(phaseIndex, 'isSupersetCircuit', nextVal);
+      return;
+    }
+    const cloned: WorkoutProgram = JSON.parse(JSON.stringify(currentWorkout));
+    const targetPhase = cloned.phases[phaseIndex];
+    if (!targetPhase) return;
+    const nextVal = !targetPhase.isSupersetCircuit;
+    targetPhase.isSupersetCircuit = nextVal;
+    onSaveWorkout(cloned);
+    sound.playSuccessChime();
+    setToastMessage(
+      nextVal
+        ? `Warm-up linked as 1 superset / circuit set (${targetPhase.exercises.length} exercises)!`
+        : 'Warm-up unlinked back to individual exercises.'
+    );
+    setTimeout(() => setToastMessage(null), 3000);
   };
 
   const updateExercise = (
@@ -739,7 +762,36 @@ export const HeroOverview: React.FC<HeroOverviewProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {phase.id === 1 && phase.exercises.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleWarmupSupersetCircuit(pIdx)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+                      phase.isSupersetCircuit
+                        ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700 shadow-xs'
+                        : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                    }`}
+                    title={
+                      phase.isSupersetCircuit
+                        ? 'Unlink warm-up circuit back to individual exercises'
+                        : 'Link all warm-up exercises into 1 large superset/circuit set'
+                    }
+                  >
+                    {phase.isSupersetCircuit ? (
+                      <>
+                        <Unlink className="w-3.5 h-3.5" />
+                        <span>Circuit Linked (1 Set)</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Superset / Circuit</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
                 {isEditing ? (
                   <input
                     type="text"
@@ -771,9 +823,30 @@ export const HeroOverview: React.FC<HeroOverviewProps> = ({
               </p>
             )}
 
+            {/* Active Superset / Circuit Banner for Warm-Up Phase */}
+            {phase.id === 1 && phase.isSupersetCircuit && phase.exercises.length > 1 && (
+              <div className="mb-4 px-4 py-2.5 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-900">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Link2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>
+                    Linked Superset / Circuit: All {phase.exercises.length} warm-up exercises are grouped into <strong>1 large set</strong> in your live session.
+                  </span>
+                </div>
+                <span className="text-[11px] font-bold text-indigo-700 bg-white px-2 py-0.5 rounded-md border border-indigo-200">
+                  1 Combined Set
+                </span>
+              </div>
+            )}
+
             {/* Exercises List (or Table for Phase 1 in non-edit mode) */}
             {!isEditing && phase.id === 1 && phase.exercises.length > 0 ? (
-              <div className="overflow-x-auto">
+              <div
+                className={`overflow-x-auto rounded-xl ${
+                  phase.isSupersetCircuit
+                    ? 'border border-indigo-200 border-l-4 border-l-indigo-600 bg-indigo-50/15'
+                    : ''
+                }`}
+              >
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/80">
@@ -786,9 +859,18 @@ export const HeroOverview: React.FC<HeroOverviewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {phase.exercises.map((ex) => (
+                    {phase.exercises.map((ex, idx) => (
                       <tr key={ex.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-2.5 px-3 font-medium text-slate-900">{ex.name}</td>
+                        <td className="py-2.5 px-3 font-medium text-slate-900">
+                          <div className="flex items-center gap-2">
+                            {phase.isSupersetCircuit && (
+                              <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {idx + 1}
+                              </span>
+                            )}
+                            <span>{ex.name}</span>
+                          </div>
+                        </td>
                         <td className="py-2.5 px-3 text-slate-700 font-mono tabular-nums text-xs">
                           {ex.defaultRepsOrSec}
                         </td>
