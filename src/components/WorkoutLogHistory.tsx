@@ -13,6 +13,7 @@ import {
   Moon,
   Dumbbell,
   ShieldAlert,
+  Trophy,
 } from 'lucide-react';
 import { useSync } from '../context/SyncContext';
 import {
@@ -24,6 +25,7 @@ import {
   getFatigueTone,
   getControlTone,
   getSkillTone,
+  parsePerformanceValue,
 } from '../data/workoutTrackingTypes';
 import { CalendarDayLog, getDaySymptoms } from './WorkoutCalendarView';
 
@@ -242,6 +244,10 @@ export const WorkoutLogHistory: React.FC = () => {
       (sum, l) => sum + (Number(l.durationMinutes) || 0),
       0
     );
+    const totalPRs = filteredLogs.reduce(
+      (sum, l) => sum + (Array.isArray(l.prsAchieved) ? l.prsAchieved.length : 0),
+      0
+    );
 
     let workDays = 0;
     let totalWorkHours = 0;
@@ -312,6 +318,7 @@ export const WorkoutLogHistory: React.FC = () => {
       fullRestDays,
       activeRecoveryDays,
       fndAttacks,
+      totalPRs,
       loggedDaysCount: activeLoggedDates.size,
     };
   }, [filteredLogs, calendarLogs, selectedMonth]);
@@ -582,9 +589,17 @@ export const WorkoutLogHistory: React.FC = () => {
                     {periodTotals.sessionsTotal === 1 ? 'session' : 'sessions'}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                  {periodTotals.totalCompletedSets}/{periodTotals.totalPrescribedSets} sets ·{' '}
-                  {formatDurationTotal(periodTotals.totalDurationMinutes)}
+                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                  <span>
+                    {periodTotals.totalCompletedSets}/{periodTotals.totalPrescribedSets} sets ·{' '}
+                    {formatDurationTotal(periodTotals.totalDurationMinutes)}
+                  </span>
+                  {periodTotals.totalPRs > 0 && (
+                    <span className="inline-flex items-center gap-0.5 text-amber-700 font-bold">
+                      · <Trophy className="w-3 h-3 text-amber-500" /> {periodTotals.totalPRs} PR
+                      {periodTotals.totalPRs === 1 ? '' : 's'}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -795,6 +810,13 @@ export const WorkoutLogHistory: React.FC = () => {
                         </div>
 
                         <div className="flex items-center flex-wrap gap-1.5 pl-7 sm:pl-0 shrink-0">
+                          {Array.isArray(log.prsAchieved) && log.prsAchieved.length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-lg border bg-amber-50 text-amber-900 border-amber-300">
+                              <Trophy className="w-3 h-3 text-amber-500 shrink-0" />
+                              {log.prsAchieved.length} PR{log.prsAchieved.length > 1 ? 's' : ''}
+                            </span>
+                          )}
+
                           {log.sessionPerformance && perfTone && (
                             <span
                               className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-lg border ${getToneBadgeClasses(
@@ -952,6 +974,92 @@ export const WorkoutLogHistory: React.FC = () => {
                                     <span className="text-slate-400">Not recorded</span>
                                   )}
                                 </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Personal Records Achieved */}
+                          {Array.isArray(log.prsAchieved) && log.prsAchieved.length > 0 && (
+                            <div className="bg-amber-50/80 p-3 rounded-lg border border-amber-200 space-y-1.5">
+                              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                                <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                                <span>
+                                  Personal Record{log.prsAchieved.length > 1 ? 's' : ''} Achieved ({log.prsAchieved.length})
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {log.prsAchieved.map((pr) => (
+                                  <span
+                                    key={`${pr.exerciseName}-${pr.value}`}
+                                    className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-white border border-amber-300 text-amber-950 px-2.5 py-1 rounded-lg"
+                                  >
+                                    <span>{pr.exerciseName}:</span>
+                                    <span className="text-amber-700">{pr.label}</span>
+                                    <span className="text-[10px] font-medium text-slate-500">
+                                      {pr.previousLabel ? `(prev ${pr.previousLabel})` : '(First PR)'}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Structured Logged Sets & Achieved Reps / Holds */}
+                          {Array.isArray(log.exerciseLogs) && log.exerciseLogs.length > 0 && (
+                            <div className="bg-white p-3 rounded-lg border border-slate-200/80 space-y-2">
+                              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                <Dumbbell className="w-3 h-3 text-blue-600" />
+                                <span>Logged Sets &amp; Achieved Performance</span>
+                              </div>
+                              <div className="divide-y divide-slate-100">
+                                {log.exerciseLogs
+                                  .filter((ex) => Array.isArray(ex.sets) && ex.sets.some((s) => s.completed))
+                                  .map((ex) => {
+                                    const completedSets = ex.sets.filter((s) => s.completed);
+                                    return (
+                                      <div
+                                        key={ex.exerciseId || ex.exerciseName}
+                                        className="py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                                      >
+                                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                          <span className="font-semibold text-slate-900 truncate">
+                                            {ex.exerciseName}
+                                          </span>
+                                          {ex.isNewPR && (
+                                            <span className="inline-flex items-center gap-0.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950">
+                                              <Trophy className="w-2.5 h-2.5" />
+                                              PR
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1 shrink-0">
+                                          {completedSets.map((s, sIdx) => {
+                                            const parsed = parsePerformanceValue(s.value, ex.isHold);
+                                            const isBest =
+                                              Boolean(ex.isNewPR) &&
+                                              parsed !== null &&
+                                              parsed.value === ex.bestValue;
+                                            return (
+                                              <span
+                                                key={sIdx}
+                                                className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border ${
+                                                  isBest
+                                                    ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                                                }`}
+                                              >
+                                                {s.value
+                                                  ? `${s.value}${
+                                                      /[a-z]/i.test(s.value) ? '' : ex.unit === 's' ? 's' : 'r'
+                                                    }`
+                                                  : '✓'}
+                                              </span>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                               </div>
                             </div>
                           )}

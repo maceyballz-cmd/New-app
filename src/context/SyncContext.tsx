@@ -57,6 +57,8 @@ import {
 
 import {
   LogEntry,
+  ExerciseSetLog,
+  PersonalRecordEntry,
   SessionPerformance,
   PhysicalFatigue,
   NeuromuscularControl,
@@ -82,8 +84,27 @@ const parseSymptomsField = (data: Record<string, any>): string[] | undefined => 
   return undefined;
 };
 
+const parseJsonArrayField = <T,>(arr: unknown, jsonStr: unknown): T[] | undefined => {
+  if (Array.isArray(arr) && arr.length > 0) {
+    return arr as T[];
+  }
+  if (typeof jsonStr === 'string' && jsonStr.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(jsonStr);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as T[];
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+  return undefined;
+};
+
 const mapFirestoreWorkoutLog = (docId: string, data: Record<string, any>): LogEntry => {
   const symptoms = parseSymptomsField(data);
+  const exerciseLogs = parseJsonArrayField<ExerciseSetLog>(data.exerciseLogs, data.exerciseLogsJson);
+  const prsAchieved = parseJsonArrayField<PersonalRecordEntry>(data.prsAchieved, data.prsAchievedJson);
   const entry: LogEntry = {
     id: data.id || docId,
     date: data.date,
@@ -115,6 +136,12 @@ const mapFirestoreWorkoutLog = (docId: string, data: Record<string, any>): LogEn
   }
   if (symptoms && symptoms.length > 0) {
     entry.symptoms = symptoms;
+  }
+  if (exerciseLogs && exerciseLogs.length > 0) {
+    entry.exerciseLogs = exerciseLogs;
+  }
+  if (prsAchieved && prsAchieved.length > 0) {
+    entry.prsAchieved = prsAchieved;
   }
   return entry;
 };
@@ -153,6 +180,33 @@ const buildFirestoreWorkoutLogPayload = (log: LogEntry, cleanId: string, uid: st
   }
   if (Array.isArray(log.symptoms) && log.symptoms.length > 0) {
     payload.symptomsJson = JSON.stringify(log.symptoms).slice(0, 1024);
+  }
+  if (Array.isArray(log.exerciseLogs) && log.exerciseLogs.length > 0) {
+    const compactLogs = log.exerciseLogs.map((ex) => ({
+      exerciseId: ex.exerciseId,
+      exerciseName: ex.exerciseName,
+      ...(ex.phaseId !== undefined ? { phaseId: ex.phaseId } : {}),
+      ...(ex.phaseTitle ? { phaseTitle: ex.phaseTitle } : {}),
+      isHold: Boolean(ex.isHold),
+      unit: ex.unit,
+      sets: Array.isArray(ex.sets)
+        ? ex.sets.map((s) => ({ completed: Boolean(s.completed), value: String(s.value || '').slice(0, 32) }))
+        : [],
+      ...(typeof ex.bestValue === 'number' ? { bestValue: ex.bestValue } : {}),
+      ...(ex.bestLabel ? { bestLabel: ex.bestLabel } : {}),
+      ...(ex.isNewPR ? { isNewPR: true } : {}),
+      ...(ex.previousBest !== undefined ? { previousBest: ex.previousBest } : {}),
+    }));
+    const serialized = JSON.stringify(compactLogs);
+    if (serialized.length <= 32000) {
+      payload.exerciseLogsJson = serialized;
+    }
+  }
+  if (Array.isArray(log.prsAchieved) && log.prsAchieved.length > 0) {
+    const serialized = JSON.stringify(log.prsAchieved);
+    if (serialized.length <= 16000) {
+      payload.prsAchievedJson = serialized;
+    }
   }
   return payload;
 };

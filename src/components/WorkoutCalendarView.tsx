@@ -25,13 +25,22 @@ import {
   ShieldAlert,
   HeartPulse,
   Calculator,
+  Trophy,
+  Check,
+  Minus,
+  Link2,
 } from 'lucide-react';
+import confetti from 'canvas-confetti';
+import { sound } from '../utils/sound';
 import { WorkoutProgram, WorkoutType, getWorkoutProgram } from '../data/programData';
 import {
   SessionPerformance,
   PhysicalFatigue,
   NeuromuscularControl,
   SkillPerformance,
+  LogEntry,
+  ExerciseSetLog,
+  PersonalRecordEntry,
   SESSION_PERFORMANCE_OPTIONS,
   PHYSICAL_FATIGUE_OPTIONS,
   NEUROMUSCULAR_CONTROL_OPTIONS,
@@ -44,6 +53,12 @@ import {
   getFatigueTone,
   getControlTone,
   getSkillTone,
+  normalizeExerciseKey,
+  isHoldExercise,
+  getExerciseDefaultInputValue,
+  parsePerformanceValue,
+  computeHistoricalPRs,
+  evaluateSessionPRs,
 } from '../data/workoutTrackingTypes';
 
 export type DayLogType = 'workout' | 'rest' | 'work' | 'symptom' | 'multi';
@@ -63,6 +78,8 @@ export interface WorkoutLogData {
   neuromuscularControl?: NeuromuscularControl;
   skillPerformance?: SkillPerformance;
   symptoms?: string[];
+  exerciseLogs?: ExerciseSetLog[];
+  prsAchieved?: PersonalRecordEntry[];
 }
 
 export interface RestLogData {
@@ -156,6 +173,99 @@ export const getDurationMinsFromWorkout = (workout: WorkoutProgram): number => {
   return match ? Number(match[1]) : 45;
 };
 
+// Build structured per-exercise set log template from a workout program
+const buildExerciseLogsFromProgram = (
+  program: WorkoutProgram,
+  existingLogs?: ExerciseSetLog[]
+): ExerciseSetLog[] => {
+  const existingById = new Map<string, ExerciseSetLog>();
+  const existingByName = new Map<string, ExerciseSetLog>();
+  if (Array.isArray(existingLogs)) {
+    existingLogs.forEach((entry) => {
+      if (entry.exerciseId) existingById.set(entry.exerciseId, entry);
+      if (entry.exerciseName) existingByName.set(normalizeExerciseKey(entry.exerciseName), entry);
+    });
+  }
+
+  return program.phases.flatMap((phase) =>
+    phase.exercises.map((ex) => {
+      const saved = existingById.get(ex.id) || existingByName.get(normalizeExerciseKey(ex.name));
+      const hold = isHoldExercise(ex);
+      const unit: 's' | 'reps' = hold ? 's' : 'reps';
+      const defaultVal = getExerciseDefaultInputValue(ex.defaultRepsOrSec, ex.holdSeconds);
+      const defaultSetCount = phase.isSupersetCircuit ? 1 : Math.max(1, ex.defaultSets || 1);
+
+      if (saved && Array.isArray(saved.sets) && saved.sets.length > 0) {
+        return {
+          exerciseId: ex.id,
+          exerciseName: ex.name,
+          phaseId: phase.id,
+          phaseTitle: phase.title,
+          badge: ex.badge,
+          target: ex.defaultRepsOrSec,
+          isHold: saved.isHold ?? hold,
+          unit: saved.unit || unit,
+          sets: saved.sets.map((s) => ({
+            completed: Boolean(s.completed),
+            value: s.value ?? '',
+          })),
+        };
+      }
+
+      return {
+        exerciseId: ex.id,
+        exerciseName: ex.name,
+        phaseId: phase.id,
+        phaseTitle: phase.title,
+        badge: ex.badge,
+        target: ex.defaultRepsOrSec,
+        isHold: hold,
+        unit,
+        sets: Array.from({ length: defaultSetCount }, () => ({
+          completed: false,
+          value: defaultVal,
+        })),
+      };
+    })
+  );
+};
+
+// Calculate completed / total set counts honoring linked warm-up superset/circuit
+const computeTemplateSetCounts = (
+  logs: ExerciseSetLog[],
+  program?: WorkoutProgram
+): { completed: number; total: number } => {
+  const circuitPhaseIds = new Set<number>();
+  if (program) {
+    program.phases.forEach((p) => {
+      if (p.isSupersetCircuit) circuitPhaseIds.add(p.id);
+    });
+  }
+
+  let completed = 0;
+  let total = 0;
+  const countedCircuitPhases = new Set<number>();
+
+  logs.forEach((exLog) => {
+    if (exLog.phaseId !== undefined && circuitPhaseIds.has(exLog.phaseId)) {
+      if (!countedCircuitPhases.has(exLog.phaseId)) {
+        countedCircuitPhases.add(exLog.phaseId);
+        const phaseExercises = logs.filter((item) => item.phaseId === exLog.phaseId);
+        total += 1;
+        const allDone =
+          phaseExercises.length > 0 &&
+          phaseExercises.every((item) => item.sets.length > 0 && item.sets.every((s) => s.completed));
+        if (allDone) completed += 1;
+      }
+    } else {
+      total += exLog.sets.length;
+      completed += exLog.sets.filter((s) => s.completed).length;
+    }
+  });
+
+  return { completed, total: Math.max(total, 1) };
+};
+
 export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ currentWorkout }) => {
   const {
     saveCalendarLogToCloud,
@@ -213,6 +323,22 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
   const [wSkillPerformance, setWSkillPerformance] = useState<SkillPerformance | ''>('');
   const [wSymptoms, setWSymptoms] = useState<string[]>([]);
   const [showExerciseChips, setShowExerciseChips] = useState<boolean>(false);
+  const [wExerciseLogs, setWExerciseLogs] = useState<ExerciseSetLog[]>([]);
+  const [historyLogsCache, setHistoryLogsCache] = useState<LogEntry[]>([]);
+  const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
+  const [customExName, setCustomExName] = useState<string>('');
+  const [customExIsHold, setCustomExIsHold] = useState<boolean>(true);
+  const [prCelebration, setPrCelebration] = useState<{
+    workoutName: string;
+    prs: PersonalRecordEntry[];
+  } | null>(null);
+
+  // Auto-dismiss PR celebration toast after 9 seconds
+  useEffect(() => {
+    if (!prCelebration) return;
+    const timer = window.setTimeout(() => setPrCelebration(null), 9000);
+    return () => window.clearTimeout(timer);
+  }, [prCelebration]);
 
   // Keep defaults updated with active program page workout whenever it changes and modal is closed
   useEffect(() => {
@@ -276,7 +402,8 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       // Also merge any live session entries from 'planche_workout_history' if not already tracked
       const rawHistory = localStorage.getItem(STORAGE_WORKOUT_HISTORY_KEY);
       if (rawHistory) {
-        const historyList: any[] = JSON.parse(rawHistory);
+        const historyList: LogEntry[] = JSON.parse(rawHistory);
+        setHistoryLogsCache(Array.isArray(historyList) ? historyList : []);
         historyList.forEach((entry, idx) => {
           if (!entry.date) return;
           const key = entry.date.length === 10 ? entry.date : formatDateToKey(new Date(entry.date));
@@ -301,11 +428,15 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                 neuromuscularControl: entry.neuromuscularControl,
                 skillPerformance: entry.skillPerformance,
                 symptoms: Array.isArray(entry.symptoms) ? entry.symptoms : undefined,
+                exerciseLogs: Array.isArray(entry.exerciseLogs) ? entry.exerciseLogs : undefined,
+                prsAchieved: Array.isArray(entry.prsAchieved) ? entry.prsAchieved : undefined,
               },
               createdAt: entry.date,
             };
           }
         });
+      } else {
+        setHistoryLogsCache([]);
       }
 
       setCalendarLogs(calMap);
@@ -428,13 +559,27 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
   const openWorkoutModal = (dateStr?: string, editIndex?: number | null) => {
     const targetDate = dateStr || selectedDateKey || todayKey;
     setWDate(targetDate);
+    // Refresh latest history snapshot for accurate PR detection
+    try {
+      const rawHistory = localStorage.getItem(STORAGE_WORKOUT_HISTORY_KEY);
+      setHistoryLogsCache(rawHistory ? JSON.parse(rawHistory) : []);
+    } catch {
+      setHistoryLogsCache([]);
+    }
+
     const existingLog = calendarLogs[targetDate];
     const wList = getDayWorkouts(existingLog);
 
     if (editIndex !== undefined && editIndex !== null && wList[editIndex]) {
       const editW = wList[editIndex];
+      const matched = availablePrograms.find(
+        (p) =>
+          p.name.trim().toLowerCase() === (editW.workoutName || '').trim().toLowerCase() ||
+          p.id.toLowerCase() === (editW.workoutName || '').trim().toLowerCase()
+      );
       setEditingLogId(existingLog?.id || null);
       setEditingWorkoutIndex(editIndex);
+      setEditingHistoryId(editW.historyId || null);
       setWName(editW.workoutName);
       setWIntensity(editW.workoutIntensity);
       setWDuration(editW.durationMinutes);
@@ -448,17 +593,26 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       setWNeuromuscularControl(editW.neuromuscularControl || '');
       setWSkillPerformance(editW.skillPerformance || '');
       setWSymptoms(Array.isArray(editW.symptoms) ? editW.symptoms : []);
+      if (matched) {
+        setWExerciseLogs(buildExerciseLogsFromProgram(matched, editW.exerciseLogs));
+      } else if (Array.isArray(editW.exerciseLogs) && editW.exerciseLogs.length > 0) {
+        setWExerciseLogs(editW.exerciseLogs);
+      } else {
+        setWExerciseLogs([]);
+      }
     } else {
       // Adding a new workout to this day (even if other workouts already exist!)
       const activeProg = currentWorkout || availablePrograms[0] || getWorkoutProgram('submax');
+      const initialLogs = buildExerciseLogsFromProgram(activeProg);
+      const counts = computeTemplateSetCounts(initialLogs, activeProg);
       setEditingLogId(existingLog?.id || null);
       setEditingWorkoutIndex(null);
+      setEditingHistoryId(null);
       setWName(activeProg.name);
       setWIntensity(activeProg.intensityLabel);
       setWDuration(getDurationMinsFromWorkout(activeProg));
-      const totalSets = getTotalSetsFromWorkout(activeProg);
-      setWTotalSets(totalSets);
-      setWCompletedSets(totalSets);
+      setWTotalSets(counts.total);
+      setWCompletedSets(0);
       setWExercises(getExercisesStringFromWorkout(activeProg));
       setWRpe(activeProg.meta?.targetRPE || 'RPE 6-7 (2-3 RIR)');
       setWNotes('');
@@ -467,7 +621,9 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       setWNeuromuscularControl('');
       setWSkillPerformance('');
       setWSymptoms([]);
+      setWExerciseLogs(initialLogs);
     }
+    setCustomExName('');
     setShowExerciseChips(false);
     setIsWorkoutModalOpen(true);
   };
@@ -481,7 +637,123 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     );
   }, [availablePrograms, wName]);
 
-  // Handler when routine / workout title is selected: automatically updates exercises and metrics
+  // Historical bests excluding the session currently being edited
+  const historicalPRs = useMemo(() => {
+    return computeHistoricalPRs(historyLogsCache, editingHistoryId);
+  }, [historyLogsCache, editingHistoryId]);
+
+  // Live PR evaluation as user checks sets & enters achieved reps/seconds
+  const livePREvaluation = useMemo(() => {
+    return evaluateSessionPRs(wExerciseLogs, historicalPRs, wDate);
+  }, [wExerciseLogs, historicalPRs, wDate]);
+
+  // Apply updated exercise logs and keep set counts & exercise names synced
+  const applyExerciseLogsUpdate = (nextLogs: ExerciseSetLog[], progOverride?: WorkoutProgram) => {
+    setWExerciseLogs(nextLogs);
+    const activeProg = progOverride !== undefined ? progOverride : matchedProgram;
+    if (nextLogs.length > 0) {
+      const counts = computeTemplateSetCounts(nextLogs, activeProg);
+      setWCompletedSets(counts.completed);
+      setWTotalSets(counts.total);
+    }
+  };
+
+  const handleToggleExerciseSet = (exerciseId: string, setIndex: number) => {
+    const next = wExerciseLogs.map((ex) => {
+      if (ex.exerciseId !== exerciseId) return ex;
+      const sets = ex.sets.map((s, idx) =>
+        idx === setIndex ? { ...s, completed: !s.completed } : s
+      );
+      return { ...ex, sets };
+    });
+    applyExerciseLogsUpdate(next);
+  };
+
+  const handleSetValueChange = (exerciseId: string, setIndex: number, value: string) => {
+    const next = wExerciseLogs.map((ex) => {
+      if (ex.exerciseId !== exerciseId) return ex;
+      const sets = ex.sets.map((s, idx) =>
+        idx === setIndex
+          ? { ...s, value, completed: value.trim().length > 0 ? true : s.completed }
+          : s
+      );
+      return { ...ex, sets };
+    });
+    applyExerciseLogsUpdate(next);
+  };
+
+  const handleToggleAllSetsForExercise = (exerciseId: string) => {
+    const next = wExerciseLogs.map((ex) => {
+      if (ex.exerciseId !== exerciseId) return ex;
+      const allDone = ex.sets.every((s) => s.completed);
+      const sets = ex.sets.map((s) => ({ ...s, completed: !allDone }));
+      return { ...ex, sets };
+    });
+    applyExerciseLogsUpdate(next);
+  };
+
+  const handleToggleCircuitPhase = (phaseId: number) => {
+    const phaseLogs = wExerciseLogs.filter((ex) => ex.phaseId === phaseId);
+    const allDone =
+      phaseLogs.length > 0 && phaseLogs.every((ex) => ex.sets.every((s) => s.completed));
+    const next = wExerciseLogs.map((ex) => {
+      if (ex.phaseId !== phaseId) return ex;
+      return { ...ex, sets: ex.sets.map((s) => ({ ...s, completed: !allDone })) };
+    });
+    applyExerciseLogsUpdate(next);
+  };
+
+  const handleAddSetToExercise = (exerciseId: string) => {
+    const next = wExerciseLogs.map((ex) => {
+      if (ex.exerciseId !== exerciseId) return ex;
+      const lastVal = ex.sets[ex.sets.length - 1]?.value || '';
+      return { ...ex, sets: [...ex.sets, { completed: false, value: lastVal }] };
+    });
+    applyExerciseLogsUpdate(next);
+  };
+
+  const handleRemoveSetFromExercise = (exerciseId: string) => {
+    const next = wExerciseLogs.map((ex) => {
+      if (ex.exerciseId !== exerciseId || ex.sets.length <= 1) return ex;
+      return { ...ex, sets: ex.sets.slice(0, -1) };
+    });
+    applyExerciseLogsUpdate(next);
+  };
+
+  const handleToggleAllTemplateSets = (markDone: boolean) => {
+    const next = wExerciseLogs.map((ex) => ({
+      ...ex,
+      sets: ex.sets.map((s) => ({ ...s, completed: markDone })),
+    }));
+    applyExerciseLogsUpdate(next);
+  };
+
+  const handleAddCustomExerciseLog = () => {
+    const trimmed = customExName.trim();
+    if (!trimmed) return;
+    const newEntry: ExerciseSetLog = {
+      exerciseId: `custom_${Date.now()}`,
+      exerciseName: trimmed,
+      isHold: customExIsHold,
+      unit: customExIsHold ? 's' : 'reps',
+      sets: [
+        { completed: false, value: '' },
+        { completed: false, value: '' },
+        { completed: false, value: '' },
+      ],
+    };
+    const next = [...wExerciseLogs, newEntry];
+    applyExerciseLogsUpdate(next);
+    setWExercises((prev) => (prev.trim() ? `${prev.trim()}, ${trimmed}` : trimmed));
+    setCustomExName('');
+  };
+
+  const handleRemoveCustomExerciseLog = (exerciseId: string) => {
+    const next = wExerciseLogs.filter((ex) => ex.exerciseId !== exerciseId);
+    applyExerciseLogsUpdate(next);
+  };
+
+  // Handler when routine / workout title is selected: automatically updates template, exercises and metrics
   const handleRoutineTitleChange = (newTitle: string) => {
     setWName(newTitle);
     const matched = availablePrograms.find(
@@ -490,15 +762,19 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
         p.id.toLowerCase() === newTitle.trim().toLowerCase()
     );
     if (matched) {
+      const nextLogs = buildExerciseLogsFromProgram(matched);
+      const counts = computeTemplateSetCounts(nextLogs, matched);
+      setWExerciseLogs(nextLogs);
       setWExercises(getExercisesStringFromWorkout(matched));
       setWIntensity(matched.intensityLabel);
       setWDuration(getDurationMinsFromWorkout(matched));
-      const totalSets = getTotalSetsFromWorkout(matched);
-      setWTotalSets(totalSets);
-      setWCompletedSets(totalSets);
+      setWTotalSets(counts.total);
+      setWCompletedSets(0);
       if (matched.meta?.targetRPE) {
         setWRpe(matched.meta.targetRPE);
       }
+    } else {
+      setWExerciseLogs([]);
     }
   };
 
@@ -719,6 +995,28 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     const parsedCompleted = Math.max(0, Number(wCompletedSets) || 0);
     const parsedTotal = Math.max(1, Number(wTotalSets) || 1);
 
+    // Evaluate final exercise logs & achieved PRs against latest history (excluding this log when editing)
+    let latestHistory: LogEntry[] = historyLogsCache;
+    try {
+      const raw = localStorage.getItem(STORAGE_WORKOUT_HISTORY_KEY);
+      if (raw) latestHistory = JSON.parse(raw);
+    } catch {
+      // fall back to cache
+    }
+    const latestPRMap = computeHistoricalPRs(latestHistory, workoutHistoryId);
+    const { evaluatedLogs, prsAchieved } = evaluateSessionPRs(wExerciseLogs, latestPRMap, wDate);
+    const hasCompletedTemplateLogs = evaluatedLogs.some((ex) => ex.sets.some((s) => s.completed));
+    const logsToPersist = hasCompletedTemplateLogs
+      ? evaluatedLogs.filter((ex) => ex.sets.some((s) => s.completed))
+      : [];
+
+    // Build exercises summary string automatically if template exercises were completed
+    const completedExerciseNames = logsToPersist.map((ex) => ex.exerciseName);
+    const finalExercises =
+      wExercises.trim().length > 0
+        ? wExercises
+        : completedExerciseNames.join(', ');
+
     const newWorkout: WorkoutLogData = {
       historyId: workoutHistoryId,
       workoutName: wName,
@@ -726,7 +1024,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       durationMinutes: parsedDuration,
       completedSets: parsedCompleted,
       totalSets: parsedTotal,
-      exercises: wExercises,
+      exercises: finalExercises,
       targetRpe: wRpe,
       notes: wNotes,
       ...(wSessionPerformance ? { sessionPerformance: wSessionPerformance } : {}),
@@ -734,6 +1032,8 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       ...(wNeuromuscularControl ? { neuromuscularControl: wNeuromuscularControl } : {}),
       ...(wSkillPerformance ? { skillPerformance: wSkillPerformance } : {}),
       ...(wSymptoms.length > 0 ? { symptoms: wSymptoms } : {}),
+      ...(logsToPersist.length > 0 ? { exerciseLogs: logsToPersist } : {}),
+      ...(prsAchieved.length > 0 ? { prsAchieved } : {}),
     };
 
     if (editingWorkoutIndex !== null && editingWorkoutIndex >= 0 && editingWorkoutIndex < currentWorkouts.length) {
@@ -771,11 +1071,11 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     saveCalendarLogs(updated);
     saveCalendarLogToCloud(newLog);
 
-    // Sync with workout history so the history list right above reflects this workout and saves to cloud without duplicates
+    // Sync with workout history so the history list right above reflects this workout & PRs and saves to cloud without duplicates
     try {
       const rawHistory = localStorage.getItem(STORAGE_WORKOUT_HISTORY_KEY);
-      const historyList: any[] = rawHistory ? JSON.parse(rawHistory) : [];
-      const historyEntry = {
+      const historyList: LogEntry[] = rawHistory ? JSON.parse(rawHistory) : [];
+      const historyEntry: LogEntry = {
         id: workoutHistoryId,
         date: new Date(`${wDate}T12:00:00`).toISOString(),
         completedSets: parsedCompleted,
@@ -786,12 +1086,14 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
         notes: wNotes,
         workoutName: wName,
         workoutIntensity: wIntensity,
-        exercises: wExercises,
+        exercises: finalExercises,
         ...(wSessionPerformance ? { sessionPerformance: wSessionPerformance } : {}),
         ...(wPhysicalFatigue ? { physicalFatigue: wPhysicalFatigue } : {}),
         ...(wNeuromuscularControl ? { neuromuscularControl: wNeuromuscularControl } : {}),
         ...(wSkillPerformance ? { skillPerformance: wSkillPerformance } : {}),
         ...(wSymptoms.length > 0 ? { symptoms: wSymptoms } : {}),
+        ...(logsToPersist.length > 0 ? { exerciseLogs: logsToPersist } : {}),
+        ...(prsAchieved.length > 0 ? { prsAchieved } : {}),
       };
 
       const legacyId = `log_cal_${sanitizedDate}_${editingWorkoutIndex ?? 0}`;
@@ -801,7 +1103,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
           (editingWorkoutIndex !== null && h.id === legacyId)
       );
 
-      let nextHistory: any[];
+      let nextHistory: LogEntry[];
       if (existingIdx !== -1) {
         nextHistory = historyList.map((item, idx) => (idx === existingIdx ? historyEntry : item));
       } else {
@@ -818,6 +1120,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       });
 
       localStorage.setItem(STORAGE_WORKOUT_HISTORY_KEY, JSON.stringify(nextHistory));
+      setHistoryLogsCache(nextHistory);
       window.dispatchEvent(new Event('planche_history_updated'));
 
       // Automatically sync this workout log to the user's cloud account
@@ -826,8 +1129,24 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       console.error('Failed to sync with history', err);
     }
 
+    // Celebrate if new PRs were achieved!
+    if (prsAchieved.length > 0) {
+      try {
+        sound.playSuccessChime();
+        confetti({
+          particleCount: 95,
+          spread: 72,
+          origin: { y: 0.65 },
+        });
+      } catch {
+        // ignore audio/confetti errors in restricted environments
+      }
+      setPrCelebration({ workoutName: wName, prs: prsAchieved });
+    }
+
     setIsWorkoutModalOpen(false);
     setEditingWorkoutIndex(null);
+    setEditingHistoryId(null);
     setSelectedDateKey(wDate);
   };
 
@@ -1160,6 +1479,53 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
 
   return (
     <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-6">
+      {/* Celebratory New PR Toast / Banner */}
+      {prCelebration && prCelebration.prs.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-sm flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-400 text-amber-950 flex items-center justify-center shrink-0 shadow-xs">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-black text-amber-950 tracking-tight">
+                  New Personal Record{prCelebration.prs.length > 1 ? 's' : ''} Achieved!
+                </span>
+                <span className="text-[11px] font-bold bg-amber-200/80 text-amber-950 px-2 py-0.5 rounded-full">
+                  {prCelebration.prs.length} PR{prCelebration.prs.length > 1 ? 's' : ''} Logged
+                </span>
+              </div>
+              <p className="text-xs text-amber-900/80">
+                Saved to Workout History from <span className="font-semibold">{prCelebration.workoutName}</span>:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {prCelebration.prs.map((pr) => (
+                  <span
+                    key={`${pr.exerciseName}-${pr.value}`}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-white border border-amber-300 text-amber-950 px-2.5 py-1 rounded-lg shadow-2xs"
+                  >
+                    <Trophy className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span>{pr.exerciseName}:</span>
+                    <span className="text-amber-700">{pr.label}</span>
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      {pr.previousLabel ? `(prev ${pr.previousLabel})` : '(First PR)'}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPrCelebration(null)}
+            className="p-1.5 rounded-lg text-amber-700 hover:text-amber-950 hover:bg-amber-200/60 transition-colors cursor-pointer shrink-0"
+            aria-label="Dismiss PR notification"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header with Title and Quick Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
         <div>
@@ -1821,6 +2187,31 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                             </div>
                           )}
 
+                          {workout.prsAchieved && workout.prsAchieved.length > 0 && (
+                            <div className="bg-amber-50/80 p-3 rounded-xl border border-amber-200 space-y-1.5">
+                              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                                <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                                <span>
+                                  Session PR{workout.prsAchieved.length > 1 ? 's' : ''} Achieved ({workout.prsAchieved.length})
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {workout.prsAchieved.map((pr) => (
+                                  <span
+                                    key={`${pr.exerciseName}-${pr.value}`}
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold bg-white border border-amber-300 text-amber-950 px-2 py-0.5 rounded-lg"
+                                  >
+                                    <span>{pr.exerciseName}:</span>
+                                    <span className="text-amber-700">{pr.label}</span>
+                                    <span className="text-[10px] font-normal text-slate-500">
+                                      {pr.previousLabel ? `(prev ${pr.previousLabel})` : '(First PR)'}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
                           {workout.exercises && (
                             <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-1">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -2231,8 +2622,8 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
 
       {/* MODAL 1: Log Workout Modal */}
       {isWorkoutModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 border border-slate-200 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-4 sm:p-6 border border-slate-200 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center">
@@ -2377,73 +2768,414 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                   </select>
                 </div>
 
-                {/* Compact Exercises Performed + Toggleable Chip Picker */}
+                {/* Compact Exercises Summary (auto-populated from selected protocol) */}
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                     <label className="block font-bold text-slate-700">Exercises Performed</label>
-                    <div className="flex items-center gap-1.5">
-                      {matchedProgram && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setShowExerciseChips((prev) => !prev)}
-                            className="text-[10px] font-semibold text-slate-600 hover:text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200 cursor-pointer transition-colors"
-                          >
-                            {showExerciseChips ? 'Hide Exercise Chips' : `Customize (${matchedProgram.phases.flatMap((p) => p.exercises).length})`}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setWExercises(getExercisesStringFromWorkout(matchedProgram))}
-                            className="text-[10px] font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200/60 transition-colors"
-                            title="Reset exercises back to program default"
-                          >
-                            <RotateCcw className="w-2.5 h-2.5" />
-                            <span>Reload</span>
-                          </button>
-                        </>
-                      )}
+                    {matchedProgram && (
+                      <button
+                        type="button"
+                        onClick={() => setShowExerciseChips((prev) => !prev)}
+                        className="text-[10px] font-semibold text-slate-600 hover:text-slate-900 bg-white px-2 py-0.5 rounded-md border border-slate-200 cursor-pointer transition-colors"
+                      >
+                        {showExerciseChips ? 'Hide Exercise List' : 'Edit Summary Text'}
+                      </button>
+                    )}
+                  </div>
+                  {(showExerciseChips || !matchedProgram) ? (
+                    <textarea
+                      rows={2}
+                      value={wExercises}
+                      onChange={(e) => setWExercises(e.target.value)}
+                      placeholder="e.g. Frog Planche with Raised Legs, Planche Leans, Dumbbell Leans..."
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium text-slate-900 leading-relaxed text-xs"
+                    />
+                  ) : (
+                    <p className="text-[11px] text-slate-500 line-clamp-1">{wExercises || 'Select exercises below to log sets & PRs.'}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* 2. Dashboard-Style Protocol Workout Template & Live PR Tracker */}
+              <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-2xs">
+                <div className="px-3.5 py-2.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Dumbbell className="w-4 h-4 text-blue-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate">
+                        {matchedProgram ? `${matchedProgram.name} Template` : 'Custom Exercise & PR Logger'}
+                      </div>
+                      <div className="text-[10px] text-slate-300">
+                        Check sets &amp; enter achieved reps or seconds to track PRs
+                      </div>
                     </div>
                   </div>
-                  <textarea
-                    rows={2}
-                    value={wExercises}
-                    onChange={(e) => setWExercises(e.target.value)}
-                    placeholder="e.g. Frog Planche with Raised Legs, Planche Leans, Dumbbell Leans..."
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium text-slate-900 leading-relaxed text-xs"
-                  />
-                  {matchedProgram && showExerciseChips && (
-                    <div className="mt-2 p-2.5 bg-white rounded-xl border border-slate-200 space-y-1.5">
-                      <div className="flex items-center justify-between text-[10px] font-bold text-slate-700">
-                        <span>Exercises from {matchedProgram.name}</span>
-                        <span className="text-slate-400 font-normal">Click to toggle</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {matchedProgram.phases.flatMap((p) => p.exercises).map((ex) => {
-                          const isIncluded = wExercises.toLowerCase().includes(ex.name.toLowerCase());
-                          return (
-                            <button
-                              type="button"
-                              key={ex.id}
-                              onClick={() => {
-                                if (isIncluded) {
-                                  const parts = wExercises.split(/,\s*/).filter((p) => !p.toLowerCase().includes(ex.name.toLowerCase()));
-                                  setWExercises(parts.join(', '));
-                                } else {
-                                  const prefix = wExercises.trim() ? `${wExercises.trim()}, ` : '';
-                                  setWExercises(`${prefix}${ex.name}`);
-                                }
-                              }}
-                              className={`text-[10px] px-2 py-1 rounded-lg font-medium cursor-pointer transition-colors border flex items-center gap-1 ${
-                                isIncluded
-                                  ? 'bg-blue-600 text-white border-blue-600'
-                                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-blue-300'
-                              }`}
-                            >
-                              <span>{isIncluded ? '✓' : '+'}</span>
-                              <span>{ex.name}</span>
-                            </button>
-                          );
-                        })}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {livePREvaluation.prsAchieved.length > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400 text-amber-950 text-[10px] font-black">
+                        <Trophy className="w-3 h-3" />
+                        {livePREvaluation.prsAchieved.length} PR{livePREvaluation.prsAchieved.length > 1 ? 's' : ''}
+                      </span>
+                    )}
+                    {wExerciseLogs.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAllTemplateSets(true)}
+                          className="text-[10px] font-bold px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white cursor-pointer transition-colors"
+                        >
+                          Check All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAllTemplateSets(false)}
+                          className="text-[10px] font-semibold px-2 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 cursor-pointer transition-colors"
+                        >
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Session PRs Summary Banner */}
+                {livePREvaluation.prsAchieved.length > 0 && (
+                  <div className="px-3.5 py-2.5 bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50 border-b border-amber-200 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-950">
+                      <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                      <span>
+                        Session PR{livePREvaluation.prsAchieved.length > 1 ? 's' : ''} Detected ({livePREvaluation.prsAchieved.length})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {livePREvaluation.prsAchieved.map((pr) => (
+                        <span
+                          key={`${pr.exerciseName}-${pr.value}`}
+                          className="inline-flex items-center gap-1 text-[10px] font-bold bg-white border border-amber-300 text-amber-950 px-2 py-0.5 rounded-md"
+                        >
+                          <span>{pr.exerciseName}:</span>
+                          <span className="text-amber-700">{pr.label}</span>
+                          <span className="text-slate-500 font-medium">
+                            {pr.previousLabel ? `(prev ${pr.previousLabel})` : '(First PR)'}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="p-3 sm:p-3.5 space-y-3 bg-slate-50/40">
+                  {matchedProgram ? (
+                    matchedProgram.phases.map((phase) => {
+                      const phaseExerciseIds = new Set(phase.exercises.map((e) => e.id));
+                      const phaseEvaluated = livePREvaluation.evaluatedLogs.filter((ex) =>
+                        phaseExerciseIds.has(ex.exerciseId)
+                      );
+                      const isCircuit = Boolean(phase.isSupersetCircuit);
+                      const allCircuitDone =
+                        isCircuit &&
+                        phaseEvaluated.length > 0 &&
+                        phaseEvaluated.every((ex) => ex.sets.every((s) => s.completed));
+
+                      return (
+                        <div
+                          key={phase.id}
+                          className={`rounded-xl border overflow-hidden ${
+                            isCircuit
+                              ? 'border-violet-300 bg-violet-50/30'
+                              : 'border-slate-200 bg-white'
+                          }`}
+                        >
+                          {/* Phase Header matching dashboard style */}
+                          <div
+                            className={`px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2 ${
+                              isCircuit
+                                ? 'bg-violet-100/70 border-violet-200'
+                                : 'bg-slate-50 border-slate-200/80'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`text-[10px] font-black px-1.5 py-0.5 rounded uppercase tracking-wider shrink-0 ${
+                                  isCircuit
+                                    ? 'bg-violet-600 text-white'
+                                    : 'bg-blue-600 text-white'
+                                }`}
+                              >
+                                P{phase.id}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                  <span>{phase.title}</span>
+                                  {isCircuit && (
+                                    <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-violet-200 text-violet-900">
+                                      <Link2 className="w-2.5 h-2.5" />
+                                      1 Circuit Set
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            {isCircuit && (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCircuitPhase(phase.id)}
+                                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer border ${
+                                  allCircuitDone
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : 'bg-white border-violet-300 text-violet-800 hover:bg-violet-100'
+                                }`}
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>{allCircuitDone ? 'Circuit Done' : 'Complete Circuit'}</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Phase Exercise Cards */}
+                          <div className="divide-y divide-slate-100">
+                            {phaseEvaluated.map((exLog) => {
+                              const prevPR = historicalPRs[normalizeExerciseKey(exLog.exerciseName)];
+                              const doneCount = exLog.sets.filter((s) => s.completed).length;
+                              const allDone = doneCount === exLog.sets.length && exLog.sets.length > 0;
+                              const rawEx = phase.exercises.find((e) => e.id === exLog.exerciseId);
+
+                              return (
+                                <div
+                                  key={exLog.exerciseId}
+                                  className={`p-3 space-y-2 transition-colors ${
+                                    exLog.isNewPR ? 'bg-amber-50/40' : ''
+                                  }`}
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-xs font-bold text-slate-900">
+                                          {exLog.exerciseName}
+                                        </span>
+                                        {exLog.isNewPR && (
+                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950 shadow-2xs">
+                                            <Trophy className="w-2.5 h-2.5" />
+                                            {exLog.previousBest !== null && exLog.previousBest !== undefined
+                                              ? `NEW PR! (${exLog.bestLabel})`
+                                              : `First PR (${exLog.bestLabel})`}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 mt-0.5">
+                                        {rawEx && (
+                                          <span className="font-medium text-slate-600">
+                                            Target: {isCircuit ? '1 circuit' : `${rawEx.defaultSets} sets`} × {rawEx.defaultRepsOrSec}
+                                          </span>
+                                        )}
+                                        {prevPR ? (
+                                          <span className="inline-flex items-center gap-0.5 text-blue-700 font-semibold">
+                                            <Award className="w-2.5 h-2.5" />
+                                            Best: {prevPR.label}
+                                          </span>
+                                        ) : (
+                                          <span className="text-slate-400">No PR yet</span>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {!isCircuit && (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleAllSetsForExercise(exLog.exerciseId)}
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+                                            allDone
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                          }`}
+                                          title={allDone ? 'Uncheck all sets' : 'Check all sets'}
+                                        >
+                                          {allDone ? '✓ Done' : `${doneCount}/${exLog.sets.length}`}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveSetFromExercise(exLog.exerciseId)}
+                                          disabled={exLog.sets.length <= 1}
+                                          className="p-1 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-50 disabled:opacity-35 cursor-pointer"
+                                          title="Remove last set"
+                                          aria-label="Remove last set"
+                                        >
+                                          <Minus className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAddSetToExercise(exLog.exerciseId)}
+                                          className="p-1 rounded-md border border-slate-200 bg-white text-blue-600 hover:bg-blue-50 cursor-pointer"
+                                          title="Add set"
+                                          aria-label="Add set"
+                                        >
+                                          <Plus className="w-3 h-3" />
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Per-set inputs */}
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                                    {exLog.sets.map((s, sIdx) => {
+                                      const parsed = parsePerformanceValue(s.value, exLog.isHold);
+                                      const isWinningSet =
+                                        Boolean(exLog.isNewPR) &&
+                                        s.completed &&
+                                        parsed !== null &&
+                                        parsed.value === exLog.bestValue;
+                                      return (
+                                        <div
+                                          key={sIdx}
+                                          className={`flex items-center gap-1 p-1 rounded-lg border transition-colors ${
+                                            isWinningSet
+                                              ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300'
+                                              : s.completed
+                                              ? 'bg-emerald-50/70 border-emerald-300'
+                                              : 'bg-slate-50 border-slate-200'
+                                          }`}
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleExerciseSet(exLog.exerciseId, sIdx)}
+                                            className={`w-6 h-6 rounded-md text-[10px] font-black flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                                              s.completed
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-white border border-slate-300 text-slate-500 hover:border-blue-400'
+                                            }`}
+                                            title={`Toggle Set ${sIdx + 1}`}
+                                          >
+                                            {s.completed ? <Check className="w-3 h-3" /> : `S${sIdx + 1}`}
+                                          </button>
+                                          <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            value={s.value}
+                                            onChange={(e) =>
+                                              handleSetValueChange(exLog.exerciseId, sIdx, e.target.value)
+                                            }
+                                            placeholder={exLog.isHold ? 'sec' : 'reps'}
+                                            aria-label={`${exLog.exerciseName} set ${sIdx + 1} ${exLog.isHold ? 'seconds' : 'reps'}`}
+                                            className="w-full min-w-0 px-1 py-0.5 text-[11px] font-bold text-slate-900 bg-white border border-slate-200/80 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 text-center"
+                                          />
+                                          <span className="text-[9px] font-bold text-slate-400 pr-0.5 shrink-0">
+                                            {isWinningSet ? (
+                                              <Trophy className="w-3 h-3 text-amber-500" />
+                                            ) : exLog.unit === 's' ? (
+                                              's'
+                                            ) : (
+                                              'r'
+                                            )}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    /* Custom Workout Exercise & PR Rows */
+                    <div className="space-y-2.5">
+                      {livePREvaluation.evaluatedLogs.map((exLog) => {
+                        const prevPR = historicalPRs[normalizeExerciseKey(exLog.exerciseName)];
+                        return (
+                          <div key={exLog.exerciseId} className="p-3 rounded-xl border border-slate-200 bg-white space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <span className="text-xs font-bold text-slate-900 truncate">{exLog.exerciseName}</span>
+                                {exLog.isNewPR && (
+                                  <span className="inline-flex items-center gap-0.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-400 text-amber-950">
+                                    <Trophy className="w-2.5 h-2.5" />
+                                    {exLog.previousBest !== null && exLog.previousBest !== undefined
+                                      ? `NEW PR! (${exLog.bestLabel})`
+                                      : `First PR (${exLog.bestLabel})`}
+                                  </span>
+                                )}
+                                {prevPR && (
+                                  <span className="text-[10px] text-blue-700 font-semibold">Best: {prevPR.label}</span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddSetToExercise(exLog.exerciseId)}
+                                  className="p-1 rounded-md border border-slate-200 text-blue-600 hover:bg-blue-50 cursor-pointer"
+                                  title="Add set"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCustomExerciseLog(exLog.exerciseId)}
+                                  className="p-1 rounded-md border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  title="Remove exercise"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              {exLog.sets.map((s, sIdx) => (
+                                <div
+                                  key={sIdx}
+                                  className={`flex items-center gap-1 p-1 rounded-lg border ${
+                                    s.completed ? 'bg-emerald-50/70 border-emerald-300' : 'bg-slate-50 border-slate-200'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleExerciseSet(exLog.exerciseId, sIdx)}
+                                    className={`w-6 h-6 rounded-md text-[10px] font-black flex items-center justify-center shrink-0 cursor-pointer ${
+                                      s.completed ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-300 text-slate-500'
+                                    }`}
+                                  >
+                                    {s.completed ? <Check className="w-3 h-3" /> : `S${sIdx + 1}`}
+                                  </button>
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={s.value}
+                                    onChange={(e) => handleSetValueChange(exLog.exerciseId, sIdx, e.target.value)}
+                                    placeholder={exLog.isHold ? 'sec' : 'reps'}
+                                    className="w-full min-w-0 px-1 py-0.5 text-[11px] font-bold text-slate-900 bg-white border border-slate-200 rounded text-center"
+                                  />
+                                  <span className="text-[9px] font-bold text-slate-400 pr-0.5">{exLog.unit === 's' ? 's' : 'r'}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={customExName}
+                          onChange={(e) => setCustomExName(e.target.value)}
+                          placeholder="Add exercise name (e.g. Tuck Planche Hold)..."
+                          className="flex-1 min-w-[160px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <select
+                          value={customExIsHold ? 'hold' : 'reps'}
+                          onChange={(e) => setCustomExIsHold(e.target.value === 'hold')}
+                          className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+                        >
+                          <option value="hold">Hold (sec)</option>
+                          <option value="reps">Reps</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={handleAddCustomExerciseLog}
+                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Add
+                        </button>
                       </div>
                     </div>
                   )}
@@ -2639,10 +3371,23 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  className={`px-5 py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs ${
+                    livePREvaluation.prsAchieved.length > 0
+                      ? 'bg-amber-500 hover:bg-amber-600 text-amber-950 font-bold'
+                      : 'bg-blue-600 hover:bg-blue-700 text-white'
+                  }`}
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{editingWorkoutIndex !== null ? 'Update Workout Session' : 'Save Workout Session'}</span>
+                  {livePREvaluation.prsAchieved.length > 0 ? (
+                    <Trophy className="w-3.5 h-3.5" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {editingWorkoutIndex !== null ? 'Update Workout Session' : 'Save Workout Session'}
+                    {livePREvaluation.prsAchieved.length > 0
+                      ? ` · ${livePREvaluation.prsAchieved.length} PR${livePREvaluation.prsAchieved.length > 1 ? 's' : ''}!`
+                      : ''}
+                  </span>
                 </button>
               </div>
             </form>
