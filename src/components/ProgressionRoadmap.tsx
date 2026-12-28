@@ -71,7 +71,7 @@ import confetti from 'canvas-confetti';
 
 interface ProgressionRoadmapProps {
   onNavigateTab?: (
-    tab: 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation'
+    tab: 'overview' | 'workout' | 'records' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation'
   ) => void;
   onStartSession?: () => void;
   requestedSubTab?: { tab: RoadmapSubTab; key: number } | null;

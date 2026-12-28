@@ -9,6 +9,7 @@ export type PrintScope =
   | 'all'
   | 'overview'
   | 'workout'
+  | 'records'
   | 'cheatsheet'
   | 'exercises'
   | 'roadmap'
@@ -17,7 +18,7 @@ export type PrintScope =
 
 interface PrintDocumentProps {
   workout: WorkoutProgram;
-  activeTab: 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
+  activeTab: 'overview' | 'workout' | 'records' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
   printScope: PrintScope;
   exerciseDatabase: DatabaseExercise[];
 }
@@ -48,7 +49,7 @@ export const PrintDocument: React.FC<PrintDocumentProps> = ({
   }, []);
 
   // Helper to determine if a section should be printed
-  const shouldPrint = (section: 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation') => {
+  const shouldPrint = (section: 'overview' | 'workout' | 'records' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation') => {
     if (printScope === 'all') return true;
     if (printScope === 'current') return activeTab === section;
     return printScope === section;

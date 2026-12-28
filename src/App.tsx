@@ -4,9 +4,10 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { HeaderNav } from './components/HeaderNav';
+import { HeaderNav, AppTab } from './components/HeaderNav';
 import { HeroOverview } from './components/HeroOverview';
 import { WorkoutSessionCompanion } from './components/WorkoutSessionCompanion';
+import { PersonalRecordsView } from './components/PersonalRecordsView';
 import { CheatSheetTable } from './components/CheatSheetTable';
 import { ExerciseDatabaseView } from './components/ExerciseDatabaseView';
 import { ProgressionRoadmap, RoadmapSubTab } from './components/ProgressionRoadmap';
@@ -45,6 +46,10 @@ const TAB_INFO: Record<string, { title: string; desc: string }> = {
     title: 'Workout Session & History',
     desc: 'Live session companion details and logged workout history entries.',
   },
+  records: {
+    title: 'Personal Records',
+    desc: 'All-time best holds, max reps, and PR progression across logged sessions.',
+  },
   cheatsheet: {
     title: 'Master Workout Cheat Sheet',
     desc: 'High-contrast summary table with sets, reps, rest periods, and cues.',
@@ -69,9 +74,7 @@ const TAB_INFO: Record<string, { title: string; desc: string }> = {
 
 function MainApp() {
   const { saveCustomWorkoutToCloud } = useSync();
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation'
-  >('overview');
+  const [activeTab, setActiveTab] = useState<AppTab>('overview');
 
   const [activeWorkoutType, setActiveWorkoutType] = useState<WorkoutType>('submax');
   const [currentWorkout, setCurrentWorkout] = useState<WorkoutProgram>(() =>
@@ -219,6 +222,17 @@ function MainApp() {
             onFinishWorkout={() => {}}
           />
         </div>
+
+        {activeTab === 'records' && (
+          <div className="space-y-8">
+            <PersonalRecordsView
+              onGoToDashboard={() => {
+                setActiveTab('overview');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          </div>
+        )}
 
         {activeTab === 'cheatsheet' && (
           <div className="space-y-8">
