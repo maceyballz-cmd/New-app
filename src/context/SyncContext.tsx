@@ -470,20 +470,32 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }];
           }
 
+          let activityList: any[] = [];
+          if (data.allActivitiesJson) {
+            try {
+              const parsed = JSON.parse(data.allActivitiesJson);
+              if (Array.isArray(parsed)) activityList = parsed;
+            } catch {
+              activityList = [];
+            }
+          }
+
           const hasWorkout = workoutList.length > 0;
           const hasRest = Boolean(data.hasRest || data.type === 'rest' || data.restType);
           const hasWork = Boolean(data.isWorkDay || data.type === 'work' || data.workHours > 0 || data.shiftType);
           const hasFnd = Boolean(symptomList.length > 0 || data.hasFndAttack || data.type === 'symptom');
-          const isMulti = ((hasWorkout ? 1 : 0) + (hasRest ? 1 : 0) + (hasWork ? 1 : 0) + (hasFnd ? 1 : 0) > 1) || workoutList.length > 1 || data.type === 'multi';
+          const hasActivity = activityList.length > 0;
+          const isMulti = ((hasWorkout ? 1 : 0) + (hasRest ? 1 : 0) + (hasWork ? 1 : 0) + (hasFnd ? 1 : 0) + (hasActivity ? 1 : 0) > 1) || workoutList.length > 1 || data.type === 'multi';
 
           calMap[logDate] = {
             id: data.id || docSnap.id,
             date: logDate,
-            type: isMulti ? 'multi' : data.type === 'rest' ? 'rest' : data.type === 'work' ? 'work' : data.type === 'symptom' ? 'symptom' : 'workout',
+            type: isMulti || hasActivity ? 'multi' : data.type === 'rest' ? 'rest' : data.type === 'work' ? 'work' : data.type === 'symptom' ? 'symptom' : 'workout',
             isWorkDay: hasWork,
             hasFndAttack: hasFnd,
             hasRest,
             hasWorkout,
+            hasActivity,
             workoutList: workoutList.length > 0 ? workoutList : undefined,
             workoutDetails: workoutList[0],
             restDetails: hasRest ? {
@@ -502,6 +514,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
             } : undefined,
             symptomList: symptomList.length > 0 ? symptomList : undefined,
             symptomDetails: symptomList[0],
+            activityList: activityList.length > 0 ? activityList : undefined,
             createdAt: data.createdAt,
           };
         }
@@ -746,10 +759,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const docRef = doc(db, 'users', uid, 'calendarLogs', cleanId);
               const workouts = entry.workoutList && entry.workoutList.length > 0 ? entry.workoutList : entry.workoutDetails ? [entry.workoutDetails] : [];
               const symptoms = entry.symptomList && entry.symptomList.length > 0 ? entry.symptomList : entry.symptomDetails ? [entry.symptomDetails] : [];
+              const activities = entry.activityList && entry.activityList.length > 0 ? entry.activityList : [];
               const primaryWorkout = workouts[0] || entry.workoutDetails;
               const primarySymptom = symptoms[0] || entry.symptomDetails;
-              const hasMultipleTypes = (workouts.length > 0 ? 1 : 0) + (entry.restDetails ? 1 : 0) + (entry.workDetails ? 1 : 0) + (symptoms.length > 0 ? 1 : 0) > 1 || workouts.length > 1;
-              const entryType = hasMultipleTypes ? 'multi' : entry.type === 'rest' ? 'rest' : entry.type === 'work' ? 'work' : entry.type === 'symptom' ? 'symptom' : 'workout';
+              const hasMultipleTypes = (workouts.length > 0 ? 1 : 0) + (entry.restDetails ? 1 : 0) + (entry.workDetails ? 1 : 0) + (symptoms.length > 0 ? 1 : 0) + (activities.length > 0 ? 1 : 0) > 1 || workouts.length > 1;
+              const entryType = hasMultipleTypes || activities.length > 0 ? 'multi' : entry.type === 'rest' ? 'rest' : entry.type === 'work' ? 'work' : entry.type === 'symptom' ? 'symptom' : 'workout';
 
               batch.set(docRef, {
                 id: cleanId,
@@ -758,10 +772,12 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 type: entryType,
                 allWorkoutsJson: workouts.length > 0 ? JSON.stringify(workouts).slice(0, 20000) : '',
                 allSymptomsJson: symptoms.length > 0 ? JSON.stringify(symptoms).slice(0, 20000) : '',
+                allActivitiesJson: activities.length > 0 ? JSON.stringify(activities).slice(0, 10000) : '',
                 isWorkDay: Boolean(entry.isWorkDay || entry.workDetails || entry.type === 'work'),
                 hasFndAttack: Boolean(entry.hasFndAttack || symptoms.length > 0 || entry.type === 'symptom'),
                 hasRest: Boolean(entry.restDetails || entry.type === 'rest'),
                 hasWorkout: Boolean(workouts.length > 0),
+                hasActivity: Boolean(activities.length > 0),
                 symptomSeverity: String(primarySymptom?.severity || '').slice(0, 128),
                 symptomAttackType: String(primarySymptom?.attackType || '').slice(0, 128),
                 symptomDuration: String(primarySymptom?.duration || '').slice(0, 64),
@@ -924,21 +940,33 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 }];
               }
 
+              let activityList: any[] = [];
+              if (data.allActivitiesJson) {
+                try {
+                  const parsed = JSON.parse(data.allActivitiesJson);
+                  if (Array.isArray(parsed)) activityList = parsed;
+                } catch {
+                  activityList = [];
+                }
+              }
+
               const hasWorkout = workoutList.length > 0;
               const hasRest = Boolean(data.hasRest || data.type === 'rest' || data.restType);
               const hasWork = Boolean(data.isWorkDay || data.type === 'work' || data.workHours > 0 || data.shiftType);
               const hasFnd = Boolean(symptomList.length > 0 || data.hasFndAttack || data.type === 'symptom');
+              const hasActivity = activityList.length > 0;
 
-              const isMulti = ((hasWorkout ? 1 : 0) + (hasRest ? 1 : 0) + (hasWork ? 1 : 0) + (hasFnd ? 1 : 0) > 1) || workoutList.length > 1 || data.type === 'multi';
+              const isMulti = ((hasWorkout ? 1 : 0) + (hasRest ? 1 : 0) + (hasWork ? 1 : 0) + (hasFnd ? 1 : 0) + (hasActivity ? 1 : 0) > 1) || workoutList.length > 1 || data.type === 'multi';
 
               calMap[logDate] = {
                 id: data.id || docSnap.id,
                 date: logDate,
-                type: isMulti ? 'multi' : data.type === 'rest' ? 'rest' : data.type === 'work' ? 'work' : data.type === 'symptom' ? 'symptom' : 'workout',
+                type: isMulti || hasActivity ? 'multi' : data.type === 'rest' ? 'rest' : data.type === 'work' ? 'work' : data.type === 'symptom' ? 'symptom' : 'workout',
                 isWorkDay: hasWork,
                 hasFndAttack: hasFnd,
                 hasRest,
                 hasWorkout,
+                hasActivity,
                 workoutList: workoutList.length > 0 ? workoutList : undefined,
                 workoutDetails: workoutList[0],
                 restDetails: hasRest ? {
@@ -957,6 +985,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 } : undefined,
                 symptomList: symptomList.length > 0 ? symptomList : undefined,
                 symptomDetails: symptomList[0],
+                activityList: activityList.length > 0 ? activityList : undefined,
                 createdAt: data.createdAt,
               };
             }
@@ -1243,11 +1272,12 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const workouts = log.workoutList && log.workoutList.length > 0 ? log.workoutList : log.workoutDetails ? [log.workoutDetails] : [];
       const symptoms = log.symptomList && log.symptomList.length > 0 ? log.symptomList : log.symptomDetails ? [log.symptomDetails] : [];
+      const activities = log.activityList && log.activityList.length > 0 ? log.activityList : [];
       const primaryWorkout = workouts[0] || log.workoutDetails;
       const primarySymptom = symptoms[0] || log.symptomDetails;
 
-      const hasMultipleTypes = (workouts.length > 0 ? 1 : 0) + (log.restDetails ? 1 : 0) + (log.workDetails ? 1 : 0) + (symptoms.length > 0 ? 1 : 0) > 1 || workouts.length > 1;
-      const entryType = hasMultipleTypes ? 'multi' : log.type === 'rest' ? 'rest' : log.type === 'work' ? 'work' : log.type === 'symptom' ? 'symptom' : 'workout';
+      const hasMultipleTypes = (workouts.length > 0 ? 1 : 0) + (log.restDetails ? 1 : 0) + (log.workDetails ? 1 : 0) + (symptoms.length > 0 ? 1 : 0) + (activities.length > 0 ? 1 : 0) > 1 || workouts.length > 1;
+      const entryType = hasMultipleTypes || activities.length > 0 ? 'multi' : log.type === 'rest' ? 'rest' : log.type === 'work' ? 'work' : log.type === 'symptom' ? 'symptom' : 'workout';
 
       await setDoc(docRef, {
         id: cleanId,
@@ -1256,10 +1286,12 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         type: entryType,
         allWorkoutsJson: workouts.length > 0 ? JSON.stringify(workouts).slice(0, 20000) : '',
         allSymptomsJson: symptoms.length > 0 ? JSON.stringify(symptoms).slice(0, 20000) : '',
+        allActivitiesJson: activities.length > 0 ? JSON.stringify(activities).slice(0, 10000) : '',
         isWorkDay: Boolean(log.isWorkDay || log.workDetails || log.type === 'work'),
         hasFndAttack: Boolean(log.hasFndAttack || symptoms.length > 0 || log.type === 'symptom'),
         hasRest: Boolean(log.restDetails || log.type === 'rest'),
         hasWorkout: Boolean(workouts.length > 0),
+        hasActivity: Boolean(activities.length > 0),
         symptomSeverity: String(primarySymptom?.severity || '').slice(0, 128),
         symptomAttackType: String(primarySymptom?.attackType || '').slice(0, 128),
         symptomDuration: String(primarySymptom?.duration || '').slice(0, 64),

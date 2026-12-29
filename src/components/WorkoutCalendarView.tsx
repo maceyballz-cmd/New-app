@@ -108,6 +108,11 @@ export interface SymptomLogData {
   notes?: string;
 }
 
+export interface ActivityLogData {
+  activityType: string;
+  notes?: string;
+}
+
 export interface CalendarDayLog {
   id: string;
   date: string; // 'YYYY-MM-DD'
@@ -118,10 +123,12 @@ export interface CalendarDayLog {
   workDetails?: WorkLogData;
   symptomDetails?: SymptomLogData; // legacy / primary symptom
   symptomList?: SymptomLogData[]; // array of all FND/symptom events on this day
+  activityList?: ActivityLogData[]; // array of custom activities on this day
   isWorkDay?: boolean;
   hasFndAttack?: boolean;
   hasRest?: boolean;
   hasWorkout?: boolean;
+  hasActivity?: boolean;
   createdAt?: string;
 }
 
@@ -138,6 +145,11 @@ export const getDaySymptoms = (log?: CalendarDayLog): SymptomLogData[] => {
   if (log.symptomList && log.symptomList.length > 0) return log.symptomList;
   if (log.symptomDetails) return [log.symptomDetails];
   return [];
+};
+
+export const getDayActivities = (log?: CalendarDayLog): ActivityLogData[] => {
+  if (!log || !Array.isArray(log.activityList)) return [];
+  return log.activityList;
 };
 
 export interface WorkoutCalendarViewProps {
@@ -390,6 +402,13 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
   const [symptomWorkoutImpact, setSymptomWorkoutImpact] = useState<string>('No workout possible (Bed rest & safety)');
   const [symptomNotes, setSymptomNotes] = useState<string>('');
 
+  // Form states for Simple Red Activity Modal
+  const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
+  const [editingActivityIndex, setEditingActivityIndex] = useState<number | null>(null);
+  const [activityDate, setActivityDate] = useState<string>(todayKey);
+  const [activityTypeInput, setActivityTypeInput] = useState<string>('');
+  const [activityNotes, setActivityNotes] = useState<string>('');
+
   // Load calendar logs from localStorage & sync with live session history
   const loadLogs = () => {
     try {
@@ -497,6 +516,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     let workDays = 0;
     let totalWorkHours = 0;
     let fndAttacks = 0;
+    let activities = 0;
     const daysInThisMonth = new Date(year, month + 1, 0).getDate();
 
     for (let day = 1; day <= daysInThisMonth; day++) {
@@ -505,6 +525,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
       if (log) {
         const wList = getDayWorkouts(log);
         const sList = getDaySymptoms(log);
+        const aList = getDayActivities(log);
         workouts += wList.length;
         if (log.restDetails || log.type === 'rest' || log.hasRest) restDays++;
         fndAttacks += sList.length;
@@ -512,13 +533,14 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
           workDays++;
           totalWorkHours += Number(log.workDetails?.hoursWorked || 8);
         }
+        activities += aList.length;
       }
     }
 
-    const totalLogged = workouts + restDays + fndAttacks + workDays;
+    const totalLogged = workouts + restDays + fndAttacks + workDays + activities;
     const consistencyRate = Math.min(100, Math.round(((workouts + restDays) / daysInThisMonth) * 100));
 
-    return { workouts, restDays, workDays, totalWorkHours, fndAttacks, totalLogged, consistencyRate };
+    return { workouts, restDays, workDays, totalWorkHours, fndAttacks, activities, totalLogged, consistencyRate };
   }, [calendarLogs, year, month]);
 
   // Overall active streak calculation (counting consecutive days logged up to today)
@@ -1297,6 +1319,115 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     setSelectedDateKey(symptomDate);
   };
 
+  // Open Simple Activity Modal
+  const openActivityModal = (dateStr?: string, editIndex?: number | null) => {
+    const targetDate = dateStr || selectedDateKey || todayKey;
+    setActivityDate(targetDate);
+    const existingLog = calendarLogs[targetDate];
+    const aList = getDayActivities(existingLog);
+
+    if (editIndex !== undefined && editIndex !== null && aList[editIndex]) {
+      setEditingActivityIndex(editIndex);
+      setActivityTypeInput(aList[editIndex].activityType || '');
+      setActivityNotes(aList[editIndex].notes || '');
+    } else {
+      setEditingActivityIndex(null);
+      setActivityTypeInput('');
+      setActivityNotes('');
+    }
+    setIsActivityModalOpen(true);
+  };
+
+  // Save Simple Activity Entry (keeps Firestore type within allowed enum values)
+  const handleSaveActivity = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedType = activityTypeInput.trim();
+    if (!activityDate || !trimmedType) return;
+
+    const existingLog = calendarLogs[activityDate];
+    const currentActivities = [...getDayActivities(existingLog)];
+    const entry: ActivityLogData = {
+      activityType: trimmedType,
+      ...(activityNotes.trim() ? { notes: activityNotes.trim() } : {}),
+    };
+
+    if (editingActivityIndex !== null && editingActivityIndex >= 0 && editingActivityIndex < currentActivities.length) {
+      currentActivities[editingActivityIndex] = entry;
+    } else {
+      currentActivities.push(entry);
+    }
+
+    const updatedLog: CalendarDayLog = {
+      id: existingLog?.id || `cal-${Date.now()}`,
+      date: activityDate,
+      type: 'multi',
+      workoutDetails: existingLog?.workoutDetails,
+      workoutList: existingLog?.workoutList,
+      restDetails: existingLog?.restDetails,
+      workDetails: existingLog?.workDetails,
+      symptomDetails: existingLog?.symptomDetails,
+      symptomList: existingLog?.symptomList,
+      activityList: currentActivities,
+      isWorkDay: existingLog?.isWorkDay,
+      hasFndAttack: existingLog?.hasFndAttack,
+      hasRest: existingLog?.hasRest,
+      hasWorkout: existingLog?.hasWorkout,
+      hasActivity: true,
+      createdAt: existingLog?.createdAt || new Date().toISOString(),
+    };
+
+    const updated = { ...calendarLogs, [activityDate]: updatedLog };
+    saveCalendarLogs(updated);
+    saveCalendarLogToCloud(updatedLog);
+
+    setIsActivityModalOpen(false);
+    setEditingActivityIndex(null);
+    setSelectedDateKey(activityDate);
+  };
+
+  // Delete single activity item by index
+  const handleDeleteActivityItem = (targetDate: string, index: number) => {
+    const existing = calendarLogs[targetDate];
+    if (!existing) return;
+    const current = [...getDayActivities(existing)];
+    current.splice(index, 1);
+
+    const workouts = getDayWorkouts(existing);
+    const symptoms = getDaySymptoms(existing);
+    const hasWork = Boolean(existing.workDetails || existing.isWorkDay);
+    const hasRest = Boolean(existing.restDetails);
+
+    if (current.length === 0 && workouts.length === 0 && symptoms.length === 0 && !hasWork && !hasRest) {
+      handleDeleteDateLog(targetDate);
+      return;
+    }
+
+    const hasMulti =
+      current.length > 0 ||
+      workouts.length > 1 ||
+      symptoms.length > 1 ||
+      (workouts.length > 0 ? 1 : 0) + (symptoms.length > 0 ? 1 : 0) + (hasWork ? 1 : 0) + (hasRest ? 1 : 0) > 1;
+    const newType: DayLogType = hasMulti
+      ? 'multi'
+      : workouts.length > 0
+      ? 'workout'
+      : hasWork
+      ? 'work'
+      : hasRest
+      ? 'rest'
+      : 'symptom';
+
+    const updatedLog: CalendarDayLog = {
+      ...existing,
+      activityList: current.length > 0 ? current : undefined,
+      hasActivity: current.length > 0,
+      type: newType,
+    };
+    const updated = { ...calendarLogs, [targetDate]: updatedLog };
+    saveCalendarLogs(updated);
+    saveCalendarLogToCloud(updatedLog);
+  };
+
   // Delete single workout item by index
   const handleDeleteWorkoutItem = (targetDate: string, index: number) => {
     const existing = calendarLogs[targetDate];
@@ -1325,15 +1456,16 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     }
 
     const symptoms = getDaySymptoms(existing);
+    const activities = getDayActivities(existing);
     const hasWork = Boolean(existing.workDetails || existing.isWorkDay);
     const hasRest = Boolean(existing.restDetails);
 
-    if (current.length === 0 && !hasWork && !hasRest && symptoms.length === 0) {
+    if (current.length === 0 && !hasWork && !hasRest && symptoms.length === 0 && activities.length === 0) {
       handleDeleteDateLog(targetDate);
       return;
     }
 
-    const hasMulti = current.length > 1 || (current.length > 0 && (hasWork || hasRest || symptoms.length > 0)) || (hasWork && hasRest) || (hasWork && symptoms.length > 0) || (hasRest && symptoms.length > 0);
+    const hasMulti = activities.length > 0 || current.length > 1 || (current.length > 0 && (hasWork || hasRest || symptoms.length > 0)) || (hasWork && hasRest) || (hasWork && symptoms.length > 0) || (hasRest && symptoms.length > 0);
     const newType: DayLogType = hasMulti ? 'multi' : current.length > 0 ? 'workout' : hasWork ? 'work' : hasRest ? 'rest' : 'symptom';
 
     const updatedLog: CalendarDayLog = {
@@ -1356,15 +1488,16 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     current.splice(index, 1);
 
     const workouts = getDayWorkouts(existing);
+    const activities = getDayActivities(existing);
     const hasWork = Boolean(existing.workDetails || existing.isWorkDay);
     const hasRest = Boolean(existing.restDetails);
 
-    if (current.length === 0 && workouts.length === 0 && !hasWork && !hasRest) {
+    if (current.length === 0 && workouts.length === 0 && !hasWork && !hasRest && activities.length === 0) {
       handleDeleteDateLog(targetDate);
       return;
     }
 
-    const hasMulti = current.length > 1 || (current.length > 0 && (workouts.length > 0 || hasWork || hasRest)) || (workouts.length > 0 && (hasWork || hasRest)) || (hasWork && hasRest);
+    const hasMulti = activities.length > 0 || current.length > 1 || (current.length > 0 && (workouts.length > 0 || hasWork || hasRest)) || (workouts.length > 0 && (hasWork || hasRest)) || (hasWork && hasRest);
     const newType: DayLogType = hasMulti ? 'multi' : current.length > 0 ? 'symptom' : workouts.length > 0 ? 'workout' : hasWork ? 'work' : 'rest';
 
     const updatedLog: CalendarDayLog = {
@@ -1385,14 +1518,15 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     if (!existing) return;
     const workouts = getDayWorkouts(existing);
     const symptoms = getDaySymptoms(existing);
+    const activities = getDayActivities(existing);
     const hasWork = Boolean(existing.workDetails || existing.isWorkDay);
 
-    if (workouts.length === 0 && symptoms.length === 0 && !hasWork) {
+    if (workouts.length === 0 && symptoms.length === 0 && !hasWork && activities.length === 0) {
       handleDeleteDateLog(targetDate);
       return;
     }
 
-    const hasMulti = workouts.length > 1 || symptoms.length > 1 || (workouts.length > 0 && (symptoms.length > 0 || hasWork)) || (symptoms.length > 0 && hasWork);
+    const hasMulti = activities.length > 0 || workouts.length > 1 || symptoms.length > 1 || (workouts.length > 0 && (symptoms.length > 0 || hasWork)) || (symptoms.length > 0 && hasWork);
     const newType: DayLogType = hasMulti ? 'multi' : workouts.length > 0 ? 'workout' : hasWork ? 'work' : 'symptom';
 
     const updatedLog: CalendarDayLog = {
@@ -1412,14 +1546,15 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
     if (!existing) return;
     const workouts = getDayWorkouts(existing);
     const symptoms = getDaySymptoms(existing);
+    const activities = getDayActivities(existing);
     const hasRest = Boolean(existing.restDetails);
 
-    if (workouts.length === 0 && symptoms.length === 0 && !hasRest) {
+    if (workouts.length === 0 && symptoms.length === 0 && !hasRest && activities.length === 0) {
       handleDeleteDateLog(targetDate);
       return;
     }
 
-    const hasMulti = workouts.length > 1 || symptoms.length > 1 || (workouts.length > 0 && (symptoms.length > 0 || hasRest)) || (symptoms.length > 0 && hasRest);
+    const hasMulti = activities.length > 0 || workouts.length > 1 || symptoms.length > 1 || (workouts.length > 0 && (symptoms.length > 0 || hasRest)) || (symptoms.length > 0 && hasRest);
     const newType: DayLogType = hasMulti ? 'multi' : workouts.length > 0 ? 'workout' : hasRest ? 'rest' : 'symptom';
 
     const updatedLog: CalendarDayLog = {
@@ -1582,6 +1717,15 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
             <Moon className="w-3.5 h-3.5 text-emerald-600" />
             <span>+ Log Rest Day</span>
           </button>
+          <button
+            type="button"
+            onClick={() => openActivityModal(selectedDateKey)}
+            className="px-3.5 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+            title="Log a custom activity"
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span>+ Log Activity</span>
+          </button>
         </div>
       </div>
 
@@ -1706,6 +1850,10 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>
               <span>Rest Day</span>
             </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block"></span>
+              <span>Activity</span>
+            </span>
           </div>
 
           <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
@@ -1803,6 +1951,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                   {log ? (() => {
                     const workouts = getDayWorkouts(log);
                     const symptoms = getDaySymptoms(log);
+                    const activities = getDayActivities(log);
                     const hasWork = Boolean(log.workDetails || log.isWorkDay);
                     const hasRest = Boolean(log.restDetails);
 
@@ -1823,6 +1972,20 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                               {workouts.length === 1
                                 ? `${workouts[0].completedSets} sets · ${workouts[0].durationMinutes}m`
                                 : `${workouts.reduce((acc, w) => acc + (Number(w.completedSets) || 0), 0)} sets total`}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Custom Activity badge (Red) */}
+                        {activities.length > 0 && (
+                          <div className="bg-red-600/15 hover:bg-red-600/20 border border-red-400/80 rounded-md p-1 sm:p-1.5 transition-colors">
+                            <div className="flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-red-700 leading-tight truncate">
+                              <Activity className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 text-red-600" />
+                              <span className="truncate">
+                                {activities.length === 1
+                                  ? activities[0].activityType
+                                  : `${activities.length} Activities`}
+                              </span>
                             </div>
                           </div>
                         )}
@@ -1904,6 +2067,16 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                 >
                   <Zap className="w-3.5 h-3.5 text-rose-600" />
                   <span>+ Add FND Attack</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openActivityModal(selectedDateKey)}
+                  className="px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-300 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  title="Add a custom activity to this day"
+                >
+                  <Activity className="w-3.5 h-3.5 text-red-600" />
+                  <span>+ Add Activity</span>
                 </button>
 
                 {!selectedLog.workDetails && (
@@ -1994,6 +2167,14 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                   <Moon className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Log Rest Day</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => openActivityModal(selectedDateKey)}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Log Activity</span>
+                </button>
               </div>
             )}
           </div>
@@ -2004,6 +2185,7 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
           {selectedLog ? (() => {
             const dayWorkouts = getDayWorkouts(selectedLog);
             const daySymptoms = getDaySymptoms(selectedLog);
+            const dayActivities = getDayActivities(selectedLog);
             const hasWork = Boolean(selectedLog.workDetails);
             const hasRest = Boolean(selectedLog.restDetails);
 
@@ -2018,6 +2200,12 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-lg bg-blue-50 border border-blue-200 text-blue-700">
                       <Dumbbell className="w-3.5 h-3.5 text-blue-600" />
                       <span>{dayWorkouts.length} Workout{dayWorkouts.length > 1 ? 's' : ''} ({dayWorkouts.reduce((acc, w) => acc + (w.completedSets || 0), 0)} sets)</span>
+                    </span>
+                  )}
+                  {dayActivities.length > 0 && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-lg bg-red-50 border border-red-300 text-red-700">
+                      <Activity className="w-3.5 h-3.5 text-red-600" />
+                      <span>{dayActivities.length} Activit{dayActivities.length > 1 ? 'ies' : 'y'}</span>
                     </span>
                   )}
                   {hasWork && (
@@ -2039,6 +2227,56 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                     </span>
                   )}
                 </div>
+
+                {/* Custom Activities Section (Red) */}
+                {dayActivities.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-lg bg-red-600 text-white shadow-2xs">
+                        <Activity className="w-3.5 h-3.5" />
+                        <span>Activities ({dayActivities.length})</span>
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {dayActivities.map((act, idx) => (
+                        <div
+                          key={`${act.activityType}-${idx}`}
+                          className="bg-red-50/70 border border-red-200 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-sm font-bold text-red-900 flex items-center gap-1.5">
+                              <Activity className="w-4 h-4 text-red-600 shrink-0" />
+                              <span className="truncate">{act.activityType}</span>
+                            </div>
+                            {act.notes && (
+                              <p className="text-xs text-red-900/80 whitespace-pre-wrap leading-relaxed pl-5.5">
+                                {act.notes}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 pl-5.5 sm:pl-0">
+                            <button
+                              type="button"
+                              onClick={() => openActivityModal(selectedDateKey, idx)}
+                              className="px-2.5 py-1 text-[11px] font-semibold text-red-800 bg-white hover:bg-red-100 border border-red-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                            >
+                              <Edit3 className="w-3 h-3 text-red-600" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteActivityItem(selectedDateKey, idx)}
+                              className="px-2.5 py-1 text-[11px] font-semibold text-rose-700 bg-white hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3 h-3 text-rose-600" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* 1. Workout Sessions List */}
                 {dayWorkouts.length > 0 && (
@@ -2613,6 +2851,14 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                 >
                   <Moon className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Log Rest Day</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openActivityModal(selectedDateKey)}
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Log Activity</span>
                 </button>
               </div>
             </div>
@@ -4069,6 +4315,97 @@ export const WorkoutCalendarView: React.FC<WorkoutCalendarViewProps> = ({ curren
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{editingSymptomIndex !== null ? 'Update FND Attack' : 'Save FND Attack'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: Simple Red Log Activity Modal */}
+      {isActivityModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in"
+          onClick={() => setIsActivityModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 border-2 border-red-200 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-red-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shadow-xs">
+                  <Activity className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {editingActivityIndex !== null ? 'Edit Activity' : 'Log Activity'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">Quick custom activity entry</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsActivityModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveActivity} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Date</label>
+                <input
+                  type="date"
+                  required
+                  value={activityDate}
+                  onChange={(e) => setActivityDate(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500 font-medium text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Type of Activity</label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={activityTypeInput}
+                  onChange={(e) => setActivityTypeInput(e.target.value)}
+                  placeholder="e.g. Walking, Running, Cycling, Swimming, Basketball..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500 font-semibold text-slate-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Notes <span className="font-normal text-slate-400">(optional)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={activityNotes}
+                  onChange={(e) => setActivityNotes(e.target.value)}
+                  placeholder="Duration, distance, or quick note..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500 font-medium text-slate-900 leading-relaxed"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsActivityModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{editingActivityIndex !== null ? 'Update Activity' : 'Save Activity'}</span>
                 </button>
               </div>
             </form>
