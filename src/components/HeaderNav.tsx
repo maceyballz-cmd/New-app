@@ -1,10 +1,10 @@
 import React from 'react';
-import { Printer, Play, Volume2, VolumeX, Compass, Trophy } from 'lucide-react';
+import { Printer, Play, Volume2, VolumeX, Compass } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 import { CloudSyncButton } from './CloudSyncButton';
 import { UserAuthButton } from './UserAuthButton';
 
-export type AppTab = 'overview' | 'workout' | 'records' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
+export type AppTab = 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
 
 interface HeaderNavProps {
   activeTab: AppTab;
@@ -100,10 +100,10 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
       {/* DESKTOP / TABLET NAV (Single line with spacious breathing room) */}
       <div className="hidden md:block bg-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <nav className="flex items-center gap-0.5 lg:gap-1 py-1.5 overflow-x-auto text-xs lg:text-[13px] font-medium">
+          <nav className="flex items-center gap-1 lg:gap-2 py-1.5 overflow-x-auto text-xs sm:text-sm font-medium">
             <button
               onClick={() => setActiveTab('overview')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
                 activeTab === 'overview'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -114,7 +114,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
 
             <button
               onClick={() => setActiveTab('workout')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1.5 ${
                 activeTab === 'workout'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -125,24 +125,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             </button>
 
             <button
-              onClick={() => setActiveTab('records')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold flex items-center gap-1.5 ${
-                activeTab === 'records'
-                  ? 'bg-amber-50 text-amber-900 border border-amber-300 shadow-xs'
-                  : 'text-slate-600 hover:text-amber-900 hover:bg-amber-50/60'
-              }`}
-            >
-              <Trophy
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  activeTab === 'records' ? 'text-amber-600' : 'text-amber-500'
-                }`}
-              />
-              <span>Personal Records</span>
-            </button>
-
-            <button
               onClick={() => setActiveTab('cheatsheet')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
                 activeTab === 'cheatsheet'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -153,7 +137,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
 
             <button
               onClick={() => setActiveTab('exercises')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
                 activeTab === 'exercises'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
@@ -164,53 +148,53 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
 
             <button
               onClick={() => setActiveTab('roadmap')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
                 activeTab === 'roadmap'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              Roadmap
+              Roadmap Plan
             </button>
 
             <button
               onClick={() => setActiveTab('calculator')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
                 activeTab === 'calculator'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              RPE Calc
+              RPE Calculator
             </button>
 
             <button
               onClick={() => setActiveTab('transformation')}
-              className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
+              className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-semibold ${
                 activeTab === 'transformation'
                   ? 'bg-blue-50 text-blue-700 border border-blue-200/80 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              Transformation
+              Nutrition & Transformation
             </button>
 
             <button
               type="button"
               onClick={onOpenTacticalPlan}
-              className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-bold text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-2xs"
+              className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-bold text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-2xs"
               title="Open Tactical Action Plan (view only)"
             >
               <Compass className="w-3.5 h-3.5 text-blue-600" />
-              <span>Tactical Plan</span>
+              <span>Tactical Action Plan</span>
             </button>
           </nav>
         </div>
       </div>
 
-      {/* MOBILE NAV: Structured in 2 clean, comfortable 4-column rows that fit all 8 tabs nicely */}
+      {/* MOBILE NAV: Structured in 2 clean, comfortable rows that fit nicely without clipping */}
       <div className="md:hidden bg-slate-50/95 border-t border-slate-100 px-2 py-1.5 space-y-1">
-        {/* Mobile Nav Row 1: Core Training & PRs */}
+        {/* Mobile Nav Row 1: Core Training & Reference */}
         <div className="grid grid-cols-4 gap-1">
           <button
             onClick={() => setActiveTab('overview')}
@@ -235,18 +219,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           </button>
 
           <button
-            onClick={() => setActiveTab('records')}
-            className={`py-1.5 px-1 text-[11px] font-bold rounded-md text-center transition-all truncate cursor-pointer flex items-center justify-center gap-1 ${
-              activeTab === 'records'
-                ? 'bg-amber-500 text-amber-950 shadow-xs'
-                : 'bg-white text-amber-900 border border-amber-200/90 hover:bg-amber-50'
-            }`}
-          >
-            <Trophy className="w-3 h-3 shrink-0" />
-            <span>PRs</span>
-          </button>
-
-          <button
             onClick={() => setActiveTab('cheatsheet')}
             className={`py-1.5 px-1 text-[11px] font-bold rounded-md text-center transition-all truncate cursor-pointer ${
               activeTab === 'cheatsheet'
@@ -256,10 +228,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           >
             Cheat Sheet
           </button>
-        </div>
 
-        {/* Mobile Nav Row 2: Exercises, Roadmap, Calculator & Transformation */}
-        <div className="grid grid-cols-4 gap-1">
           <button
             onClick={() => setActiveTab('exercises')}
             className={`py-1.5 px-1 text-[11px] font-bold rounded-md text-center transition-all truncate cursor-pointer ${
@@ -270,7 +239,10 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           >
             Exercises
           </button>
+        </div>
 
+        {/* Mobile Nav Row 2: Progression, Calculator & Transformation */}
+        <div className="grid grid-cols-3 gap-1">
           <button
             onClick={() => setActiveTab('roadmap')}
             className={`py-1.5 px-1 text-[11px] font-bold rounded-md text-center transition-all truncate cursor-pointer ${
@@ -279,7 +251,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                 : 'bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-100'
             }`}
           >
-            Roadmap
+            Roadmap Plan
           </button>
 
           <button
@@ -301,7 +273,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                 : 'bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-100'
             }`}
           >
-            Transform
+            Transformation
           </button>
         </div>
 

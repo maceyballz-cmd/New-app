@@ -35,7 +35,7 @@ import {
   getStoredExerciseDatabase,
   saveStoredExerciseDatabase,
 } from './data/exerciseDatabase';
-import { Printer, X, CheckCircle2, Layers, BookOpen, Sparkles, FileText } from 'lucide-react';
+import { Printer, X, CheckCircle2, Layers, BookOpen, Sparkles, FileText, Trophy, Dumbbell } from 'lucide-react';
 
 const TAB_INFO: Record<string, { title: string; desc: string }> = {
   overview: {
@@ -45,10 +45,6 @@ const TAB_INFO: Record<string, { title: string; desc: string }> = {
   workout: {
     title: 'Workout Session & History',
     desc: 'Live session companion details and logged workout history entries.',
-  },
-  records: {
-    title: 'Personal Records',
-    desc: 'All-time best holds, max reps, and PR progression across logged sessions.',
   },
   cheatsheet: {
     title: 'Master Workout Cheat Sheet',
@@ -75,6 +71,7 @@ const TAB_INFO: Record<string, { title: string; desc: string }> = {
 function MainApp() {
   const { saveCustomWorkoutToCloud } = useSync();
   const [activeTab, setActiveTab] = useState<AppTab>('overview');
+  const [dashboardSubTab, setDashboardSubTab] = useState<'program' | 'records'>('program');
 
   const [activeWorkoutType, setActiveWorkoutType] = useState<WorkoutType>('submax');
   const [currentWorkout, setCurrentWorkout] = useState<WorkoutProgram>(() =>
@@ -191,23 +188,72 @@ function MainApp() {
       {/* Main Content Area (hidden during printing) */}
       <main className="no-print flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {activeTab === 'overview' && (
-          <div className="space-y-8">
-            <DashboardTacticalPlan onOpenRoadmap={handleOpenRoadmapSubTab} />
-
-            <HeroOverview
-              currentWorkout={currentWorkout}
-              activeWorkoutType={activeWorkoutType}
-              onSelectWorkoutType={handleSelectWorkoutType}
-              onSaveWorkout={handleSaveWorkout}
-              onResetWorkout={handleResetWorkout}
-              onStartSession={handleStartSession}
-            />
-
-            {/* History Section & Activity Calendar (Dashboard Only) */}
-            <div className="mt-12 pt-8 border-t border-slate-200 space-y-8">
-              <WorkoutLogHistory />
-              <WorkoutCalendarView currentWorkout={currentWorkout} />
+          <div className="space-y-6">
+            {/* Dashboard Sub-Tabs: Training Overview & Personal Records */}
+            <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setDashboardSubTab('program')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg transition-all cursor-pointer ${
+                  dashboardSubTab === 'program'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                <Dumbbell className="w-4 h-4 shrink-0" />
+                <span>Training Dashboard</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDashboardSubTab('records')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg transition-all cursor-pointer ${
+                  dashboardSubTab === 'records'
+                    ? 'bg-amber-500 text-amber-950 shadow-xs'
+                    : 'text-slate-600 hover:text-amber-900 hover:bg-amber-50/70'
+                }`}
+              >
+                <Trophy
+                  className={`w-4 h-4 shrink-0 ${
+                    dashboardSubTab === 'records' ? 'text-amber-950' : 'text-amber-500'
+                  }`}
+                />
+                <span>Personal Records</span>
+              </button>
             </div>
+
+            {dashboardSubTab === 'program' ? (
+              <div className="space-y-8">
+                <DashboardTacticalPlan onOpenRoadmap={handleOpenRoadmapSubTab} />
+
+                <HeroOverview
+                  currentWorkout={currentWorkout}
+                  activeWorkoutType={activeWorkoutType}
+                  onSelectWorkoutType={handleSelectWorkoutType}
+                  onSaveWorkout={handleSaveWorkout}
+                  onResetWorkout={handleResetWorkout}
+                  onStartSession={handleStartSession}
+                />
+
+                {/* History Section & Activity Calendar (Dashboard Only) */}
+                <div className="mt-12 pt-8 border-t border-slate-200 space-y-8">
+                  <WorkoutLogHistory />
+                  <div id="dashboard-calendar-section">
+                    <WorkoutCalendarView currentWorkout={currentWorkout} />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <PersonalRecordsView
+                onGoToDashboard={() => {
+                  setDashboardSubTab('program');
+                  setTimeout(() => {
+                    document
+                      .getElementById('dashboard-calendar-section')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 50);
+                }}
+              />
+            )}
           </div>
         )}
 
@@ -222,17 +268,6 @@ function MainApp() {
             onFinishWorkout={() => {}}
           />
         </div>
-
-        {activeTab === 'records' && (
-          <div className="space-y-8">
-            <PersonalRecordsView
-              onGoToDashboard={() => {
-                setActiveTab('overview');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          </div>
-        )}
 
         {activeTab === 'cheatsheet' && (
           <div className="space-y-8">
