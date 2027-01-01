@@ -4,13 +4,14 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { CloudSyncButton } from './CloudSyncButton';
 import { UserAuthButton } from './UserAuthButton';
 
-export type AppTab = 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
+export type AppTab = 'overview' | 'checkin' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
 
 interface HeaderNavProps {
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
   onPrint: () => void;
   onOpenTacticalPlan: () => void;
+  onOpenDailyCheckIn: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
 }
@@ -20,6 +21,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   setActiveTab,
   onPrint,
   onOpenTacticalPlan,
+  onOpenDailyCheckIn,
   soundEnabled,
   onToggleSound,
 }) => {
@@ -178,16 +180,6 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             >
               Nutrition & Transformation
             </button>
-
-            <button
-              type="button"
-              onClick={onOpenTacticalPlan}
-              className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg whitespace-nowrap transition-all cursor-pointer font-bold text-xs text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 shadow-2xs"
-              title="Open Tactical Action Plan (view only)"
-            >
-              <Compass className="w-3.5 h-3.5 text-blue-600" />
-              <span>Tactical Action Plan</span>
-            </button>
           </nav>
         </div>
       </div>
@@ -277,15 +269,24 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           </button>
         </div>
 
-        {/* Mobile Quick View: Tactical Action Plan Button */}
-        <button
-          type="button"
-          onClick={onOpenTacticalPlan}
-          className="w-full py-1.5 px-3 text-[11px] font-bold rounded-md text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200"
-        >
-          <Compass className="w-3.5 h-3.5 text-blue-600" />
-          <span>Tactical Action Plan</span>
-        </button>
+        {/* Mobile Quick View: Daily Check-In & Tactical Action Plan Buttons */}
+        <div className="grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={onOpenDailyCheckIn}
+            className="py-1.5 px-2 text-[11px] font-bold rounded-md text-center transition-all cursor-pointer truncate bg-slate-900 text-slate-100 hover:bg-slate-800 border border-slate-800"
+          >
+            Daily Check-In
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTacticalPlan}
+            className="w-full py-1.5 px-2 text-[11px] font-bold rounded-md text-center transition-all cursor-pointer flex items-center justify-center gap-1 text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 truncate"
+          >
+            <Compass className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span className="truncate">Tactical Plan</span>
+          </button>
+        </div>
       </div>
     </header>
   );

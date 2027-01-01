@@ -8,6 +8,8 @@ import { HeaderNav, AppTab } from './components/HeaderNav';
 import { HeroOverview } from './components/HeroOverview';
 import { WorkoutSessionCompanion } from './components/WorkoutSessionCompanion';
 import { PersonalRecordsView } from './components/PersonalRecordsView';
+import { DailyCheckInView } from './components/DailyCheckInView';
+import { DailyCheckInModal } from './components/DailyCheckInModal';
 import { CheatSheetTable } from './components/CheatSheetTable';
 import { ExerciseDatabaseView } from './components/ExerciseDatabaseView';
 import { ProgressionRoadmap, RoadmapSubTab } from './components/ProgressionRoadmap';
@@ -35,12 +37,16 @@ import {
   getStoredExerciseDatabase,
   saveStoredExerciseDatabase,
 } from './data/exerciseDatabase';
-import { Printer, X, CheckCircle2, Layers, BookOpen, Sparkles, FileText, Trophy, Dumbbell } from 'lucide-react';
+import { Printer, X, CheckCircle2, Layers, BookOpen, Sparkles, FileText, Trophy, Dumbbell, ClipboardCheck } from 'lucide-react';
 
 const TAB_INFO: Record<string, { title: string; desc: string }> = {
   overview: {
     title: 'Dashboard Overview & Guidelines',
     desc: 'Prescribed rules, weekly frequency, and detailed 4-phase exercise breakdown.',
+  },
+  checkin: {
+    title: 'Daily Check-In',
+    desc: 'Quick daily wellness check-in, daily goals, and 7/30-day averages.',
   },
   workout: {
     title: 'Workout Session & History',
@@ -71,7 +77,7 @@ const TAB_INFO: Record<string, { title: string; desc: string }> = {
 function MainApp() {
   const { saveCustomWorkoutToCloud } = useSync();
   const [activeTab, setActiveTab] = useState<AppTab>('overview');
-  const [dashboardSubTab, setDashboardSubTab] = useState<'program' | 'records'>('program');
+  const [dashboardSubTab, setDashboardSubTab] = useState<'program' | 'records' | 'checkin'>('program');
 
   const [activeWorkoutType, setActiveWorkoutType] = useState<WorkoutType>('submax');
   const [currentWorkout, setCurrentWorkout] = useState<WorkoutProgram>(() =>
@@ -97,6 +103,7 @@ function MainApp() {
   // Print Dialog & Scope State
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
   const [showTacticalPlanModal, setShowTacticalPlanModal] = useState<boolean>(false);
+  const [showDailyCheckInModal, setShowDailyCheckInModal] = useState<boolean>(false);
   const [printScope, setPrintScope] = useState<PrintScope>('current');
   const [selectedCustomScope, setSelectedCustomScope] = useState<PrintScope>('current');
 
@@ -181,6 +188,7 @@ function MainApp() {
         setActiveTab={setActiveTab}
         onPrint={handlePrint}
         onOpenTacticalPlan={() => setShowTacticalPlanModal(true)}
+        onOpenDailyCheckIn={() => setShowDailyCheckInModal(true)}
         soundEnabled={soundEnabled}
         onToggleSound={toggleSound}
       />
@@ -189,8 +197,8 @@ function MainApp() {
       <main className="no-print flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {activeTab === 'overview' && (
           <div className="space-y-6">
-            {/* Dashboard Sub-Tabs: Training Overview & Personal Records */}
-            <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-2xs">
+            {/* Dashboard Sub-Tabs: Training Overview, Personal Records & Daily Check-In */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl shadow-2xs">
               <button
                 type="button"
                 onClick={() => setDashboardSubTab('program')}
@@ -219,6 +227,22 @@ function MainApp() {
                 />
                 <span>Personal Records</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setDashboardSubTab('checkin')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-lg transition-all cursor-pointer ${
+                  dashboardSubTab === 'checkin'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <ClipboardCheck
+                  className={`w-4 h-4 shrink-0 ${
+                    dashboardSubTab === 'checkin' ? 'text-blue-400' : 'text-slate-500'
+                  }`}
+                />
+                <span>Daily Check-In</span>
+              </button>
             </div>
 
             {dashboardSubTab === 'program' ? (
@@ -242,7 +266,7 @@ function MainApp() {
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : dashboardSubTab === 'records' ? (
               <PersonalRecordsView
                 onGoToDashboard={() => {
                   setDashboardSubTab('program');
@@ -253,7 +277,15 @@ function MainApp() {
                   }, 50);
                 }}
               />
+            ) : (
+              <DailyCheckInView />
             )}
+          </div>
+        )}
+
+        {activeTab === 'checkin' && (
+          <div className="space-y-6">
+            <DailyCheckInView />
           </div>
         )}
 
@@ -516,6 +548,12 @@ function MainApp() {
       <TacticalActionPlanModal
         isOpen={showTacticalPlanModal}
         onClose={() => setShowTacticalPlanModal(false)}
+      />
+
+      {/* Daily Check-In Pop-Out Modal (Mobile Web) */}
+      <DailyCheckInModal
+        isOpen={showDailyCheckInModal}
+        onClose={() => setShowDailyCheckInModal(false)}
       />
 
       {/* Offline Status Indicator */}

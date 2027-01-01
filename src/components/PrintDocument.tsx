@@ -17,7 +17,7 @@ export type PrintScope =
 
 interface PrintDocumentProps {
   workout: WorkoutProgram;
-  activeTab: 'overview' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
+  activeTab: 'overview' | 'checkin' | 'workout' | 'cheatsheet' | 'exercises' | 'roadmap' | 'calculator' | 'transformation';
   printScope: PrintScope;
   exerciseDatabase: DatabaseExercise[];
 }

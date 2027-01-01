@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Compass,
   Trophy,
+  ClipboardCheck,
 } from 'lucide-react';
 import {
   WorkoutType,
@@ -33,6 +34,7 @@ import { useSync } from '../context/SyncContext';
 import { WorkoutSessionCompanion } from './WorkoutSessionCompanion';
 import { TacticalActionPlanModal } from './TacticalActionPlanModal';
 import { PersonalRecordsModal } from './PersonalRecordsModal';
+import { DailyCheckInModal } from './DailyCheckInModal';
 import { UserAuthButton } from './UserAuthButton';
 import { CloudSyncButton } from './CloudSyncButton';
 import { sound } from '../utils/sound';
@@ -161,6 +163,7 @@ export const MobileWorkoutLogger: React.FC = () => {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(sound.isEnabled());
   const [showTacticalPlanModal, setShowTacticalPlanModal] = useState<boolean>(false);
   const [showPersonalRecordsModal, setShowPersonalRecordsModal] = useState<boolean>(false);
+  const [showDailyCheckInModal, setShowDailyCheckInModal] = useState<boolean>(false);
 
   // Morning Weight (AM Weigh-In) State synced with Transformation / Nutrition data
   const [transData, setTransData] = useState<{
@@ -499,6 +502,16 @@ export const MobileWorkoutLogger: React.FC = () => {
             >
               <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
               <span className="truncate">Personal Records</span>
+            </button>
+          </div>
+          <div className="max-w-2xl mx-auto px-4 pb-1.5">
+            <button
+              type="button"
+              onClick={() => setShowDailyCheckInModal(true)}
+              className="w-full py-2 px-3 text-xs font-bold rounded-xl text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 text-slate-100 bg-slate-900 hover:bg-slate-800 border border-slate-800 shadow-2xs active:scale-[0.99]"
+            >
+              <ClipboardCheck className="w-4 h-4 text-blue-400 shrink-0" />
+              <span>Daily Check-In</span>
             </button>
           </div>
         </div>
@@ -935,6 +948,12 @@ export const MobileWorkoutLogger: React.FC = () => {
       <PersonalRecordsModal
         isOpen={showPersonalRecordsModal}
         onClose={() => setShowPersonalRecordsModal(false)}
+      />
+
+      {/* Daily Check-In Popup */}
+      <DailyCheckInModal
+        isOpen={showDailyCheckInModal}
+        onClose={() => setShowDailyCheckInModal(false)}
       />
     </div>
   );

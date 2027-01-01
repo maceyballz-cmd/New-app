@@ -80,6 +80,52 @@ service cloud.firestore {
         data.workoutJson is string && data.workoutJson.size() <= 50000;
     }
 
+    // Helper: nullable bounded number
+    function isOptionalBoundedNumber(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // Validation for DailyCheckIn
+    function isValidDailyCheckIn(data, userId, dateKey) {
+      return data.userId == userId &&
+        data.date is string && data.date == dateKey && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.notes is string && data.notes.size() <= 2048 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        (!('mood' in data) || data.mood == null || data.mood in ['Great', 'Good', 'Okay', 'Bad']) &&
+        isOptionalBoundedNumber(data, 'energy', 1, 10) &&
+        isOptionalBoundedNumber(data, 'sleepQuality', 1, 10) &&
+        isOptionalBoundedNumber(data, 'hoursSlept', 0, 24) &&
+        isOptionalBoundedNumber(data, 'muscleSoreness', 0, 10) &&
+        isOptionalBoundedNumber(data, 'jointPain', 0, 10) &&
+        isOptionalBoundedNumber(data, 'motivation', 1, 10) &&
+        isOptionalBoundedNumber(data, 'steps', 0, 250000) &&
+        isOptionalBoundedNumber(data, 'calories', 0, 25000) &&
+        isOptionalBoundedNumber(data, 'protein', 0, 1000) &&
+        isOptionalBoundedNumber(data, 'waterLiters', 0, 30) &&
+        (!('painLocations' in data) || (
+          data.painLocations is list &&
+          data.painLocations.size() <= 7 &&
+          data.painLocations.hasOnly(['Shoulders', 'Wrists', 'Elbows', 'Back', 'Hips', 'Knees', 'Other'])
+        )) &&
+        (!('goalProgress' in data) || (data.goalProgress is map && data.goalProgress.keys().size() <= 40)) &&
+        (!('completedAt' in data) || data.completedAt == null || (data.completedAt is string && data.completedAt.size() <= 64));
+    }
+
+    // Validation for DailyGoal
+    function isValidDailyGoal(data, userId, goalId) {
+      return data.userId == userId &&
+        data.id is string && data.id == goalId && isValidId(data.id) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.target is number && data.target > 0 && data.target <= 1000000 &&
+        (!('unit' in data) || (data.unit is string && data.unit.size() <= 24)) &&
+        data.metric in ['steps', 'calories', 'protein', 'water', 'sleep', 'workout', 'custom'] &&
+        data.kind in ['number', 'boolean'] &&
+        data.order is number && data.order >= 0 && data.order <= 1000 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming(), userId);
@@ -124,6 +170,22 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(workoutTypeId) && isValidCustomWorkout(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(workoutTypeId) && isValidCustomWorkout(incoming(), userId) && incoming().userId == existing().userId;
         allow delete: if isOwner(userId) && isValidId(workoutTypeId);
+      }
+
+      match /dailyCheckIns/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(dateKey);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(dateKey) && isValidDailyCheckIn(incoming(), userId, dateKey);
+        allow update: if isOwner(userId) && isValidId(dateKey) && isValidDailyCheckIn(incoming(), userId, dateKey) && incoming().userId == existing().userId && incoming().date == existing().date;
+        allow delete: if isOwner(userId) && isValidId(dateKey);
+      }
+
+      match /dailyGoals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(goalId) && isValidDailyGoal(incoming(), userId, goalId);
+        allow update: if isOwner(userId) && isValidId(goalId) && isValidDailyGoal(incoming(), userId, goalId) && incoming().userId == existing().userId && incoming().id == existing().id;
+        allow delete: if isOwner(userId) && isValidId(goalId);
       }
     }
   }

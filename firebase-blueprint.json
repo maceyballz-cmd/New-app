@@ -163,6 +163,50 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["userId", "workoutType", "workoutJson"]
+    },
+    "DailyCheckIn": {
+      "title": "DailyCheckIn",
+      "description": "Daily wellness, feeling, intake, and goal progress keyed by date",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "mood": { "type": "string", "enum": ["Great", "Good", "Okay", "Bad"], "maxLength": 16 },
+        "energy": { "type": "number" },
+        "sleepQuality": { "type": "number" },
+        "hoursSlept": { "type": "number" },
+        "muscleSoreness": { "type": "number" },
+        "jointPain": { "type": "number" },
+        "painLocations": { "type": "array" },
+        "motivation": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 2048 },
+        "steps": { "type": "number" },
+        "calories": { "type": "number" },
+        "protein": { "type": "number" },
+        "waterLiters": { "type": "number" },
+        "goalProgress": { "type": "object" },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "date", "notes", "updatedAt"]
+    },
+    "DailyGoal": {
+      "title": "DailyGoal",
+      "description": "User-configurable daily habit or numeric target",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "target": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 24 },
+        "metric": { "type": "string", "enum": ["steps", "calories", "protein", "water", "sleep", "workout", "custom"], "maxLength": 24 },
+        "kind": { "type": "string", "enum": ["number", "boolean"], "maxLength": 16 },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "title", "target", "metric", "kind", "order", "updatedAt"]
     }
   },
   "firestore": {
@@ -189,6 +233,14 @@
     "/users/{userId}/customWorkouts/{workoutTypeId}": {
       "schema": "CustomWorkout",
       "description": "Customized routine structure for submax, max, or recovery"
+    },
+    "/users/{userId}/dailyCheckIns/{dateKey}": {
+      "schema": "DailyCheckIn",
+      "description": "Daily check-in entry keyed by YYYY-MM-DD date"
+    },
+    "/users/{userId}/dailyGoals/{goalId}": {
+      "schema": "DailyGoal",
+      "description": "User daily target and habit goals"
     }
   }
 }

@@ -9,6 +9,8 @@ import {
   getDoc,
   onSnapshot,
   writeBatch,
+  query,
+  limit,
 } from 'firebase/firestore';
 import {
   auth,
@@ -64,6 +66,16 @@ import {
   NeuromuscularControl,
   SkillPerformance,
 } from '../data/workoutTrackingTypes';
+
+import {
+  DailyCheckInEntry,
+  DailyGoal,
+  isValidDateKey,
+  sanitizeCheckInEntry,
+  sanitizeDailyGoal,
+  saveStoredDailyCheckIns,
+  saveStoredDailyGoals,
+} from '../data/dailyCheckInTypes';
 
 export type { LogEntry };
 
@@ -374,6 +386,11 @@ interface SyncContextType {
     activeSkillId?: string;
   }) => Promise<void>;
   saveCustomWorkoutToCloud: (workout: WorkoutProgram) => Promise<void>;
+  saveDailyCheckInToCloud: (entry: DailyCheckInEntry) => Promise<void>;
+  deleteDailyCheckInFromCloud: (dateKey: string) => Promise<void>;
+  saveDailyGoalToCloud: (goal: DailyGoal) => Promise<void>;
+  deleteDailyGoalFromCloud: (goalId: string) => Promise<void>;
+  saveAllDailyGoalsToCloud: (goals: DailyGoal[]) => Promise<void>;
 }
 
 const SyncContext = createContext<SyncContextType | null>(null);
@@ -401,6 +418,8 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isApplyingWorkoutLogsRef = useRef<boolean>(false);
   const isApplyingCalendarRef = useRef<boolean>(false);
   const isApplyingWeeksRef = useRef<boolean>(false);
+  const isApplyingDailyCheckInsRef = useRef<boolean>(false);
+  const isApplyingDailyGoalsRef = useRef<boolean>(false);
 
   // Load all user data from Firestore into local storage and trigger UI updates
   const loadAllUserDataFromCloud = useCallback(async (targetUid?: string) => {
@@ -664,6 +683,36 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       if (updatedCustomWorkouts) {
         window.dispatchEvent(new Event('planche_workout_updated'));
+      }
+
+      // 5. Fetch Daily Check-Ins
+      const checkInsSnap = await getDocs(
+        query(collection(db, 'users', uid, 'dailyCheckIns'), limit(180))
+      );
+      if (!checkInsSnap.empty) {
+        const checkInMap: Record<string, DailyCheckInEntry> = {};
+        checkInsSnap.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<DailyCheckInEntry>;
+          const dateKey = isValidDateKey(data.date) ? data.date : docSnap.id;
+          if (isValidDateKey(dateKey)) {
+            checkInMap[dateKey] = sanitizeCheckInEntry(data, dateKey);
+          }
+        });
+        saveStoredDailyCheckIns(checkInMap);
+      }
+
+      // 6. Fetch Daily Goals
+      const goalsSnap = await getDocs(
+        query(collection(db, 'users', uid, 'dailyGoals'), limit(50))
+      );
+      if (!goalsSnap.empty) {
+        const goalList: DailyGoal[] = [];
+        goalsSnap.forEach((docSnap) => {
+          const data = docSnap.data() as Partial<DailyGoal>;
+          goalList.push(sanitizeDailyGoal({ ...data, id: data.id || docSnap.id }, goalList.length));
+        });
+        goalList.sort((a, b) => a.order - b.order);
+        saveStoredDailyGoals(goalList);
       }
 
       setStats({
@@ -1179,12 +1228,74 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     );
 
+    // 6. Listen to Daily Check-Ins
+    const pathDailyCheckIns = `users/${uid}/dailyCheckIns`;
+    const unsubDailyCheckIns = onSnapshot(
+      query(collection(db, 'users', uid, 'dailyCheckIns'), limit(180)),
+      (snapshot) => {
+        try {
+          if (snapshot.empty) return;
+          const checkInMap: Record<string, DailyCheckInEntry> = {};
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as Partial<DailyCheckInEntry>;
+            const dateKey = isValidDateKey(data.date) ? data.date : docSnap.id;
+            if (isValidDateKey(dateKey)) {
+              checkInMap[dateKey] = sanitizeCheckInEntry(data, dateKey);
+            }
+          });
+          if (!isApplyingDailyCheckInsRef.current) {
+            isApplyingDailyCheckInsRef.current = true;
+            saveStoredDailyCheckIns(checkInMap);
+            setTimeout(() => {
+              isApplyingDailyCheckInsRef.current = false;
+            }, 100);
+          }
+        } catch (e) {
+          console.warn('Error processing remote daily check-ins:', e);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, pathDailyCheckIns);
+      }
+    );
+
+    // 7. Listen to Daily Goals
+    const pathDailyGoals = `users/${uid}/dailyGoals`;
+    const unsubDailyGoals = onSnapshot(
+      query(collection(db, 'users', uid, 'dailyGoals'), limit(50)),
+      (snapshot) => {
+        try {
+          if (snapshot.empty) return; // keep local defaults until user saves custom goals
+          const goalList: DailyGoal[] = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data() as Partial<DailyGoal>;
+            goalList.push(sanitizeDailyGoal({ ...data, id: data.id || docSnap.id }, goalList.length));
+          });
+          goalList.sort((a, b) => a.order - b.order);
+          if (!isApplyingDailyGoalsRef.current) {
+            isApplyingDailyGoalsRef.current = true;
+            saveStoredDailyGoals(goalList);
+            setTimeout(() => {
+              isApplyingDailyGoalsRef.current = false;
+            }, 100);
+          }
+        } catch (e) {
+          console.warn('Error processing remote daily goals:', e);
+        }
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, pathDailyGoals);
+      }
+    );
+
     return () => {
       unsubLogs();
       unsubCalendar();
       unsubWeeks();
       unsubWorkouts();
       unsubMeta();
+      unsubDailyCheckIns();
+      unsubDailyGoals();
     };
   }, [user, uploadLocalDataIfEmpty]);
 
@@ -1516,6 +1627,125 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const saveDailyCheckInToCloud = async (entry: DailyCheckInEntry) => {
+    if (!user || !isValidDateKey(entry.date)) return;
+    try {
+      setSyncStatus('syncing');
+      const clean = sanitizeCheckInEntry(entry, entry.date);
+      const docRef = doc(db, 'users', user.uid, 'dailyCheckIns', clean.date);
+      const payload: Record<string, any> = {
+        userId: user.uid,
+        date: clean.date,
+        mood: clean.mood,
+        energy: clean.energy,
+        sleepQuality: clean.sleepQuality,
+        hoursSlept: clean.hoursSlept,
+        muscleSoreness: clean.muscleSoreness,
+        jointPain: clean.jointPain,
+        painLocations: clean.painLocations,
+        motivation: clean.motivation,
+        notes: clean.notes,
+        steps: clean.steps,
+        calories: clean.calories,
+        protein: clean.protein,
+        waterLiters: clean.waterLiters,
+        goalProgress: clean.goalProgress,
+        completedAt: clean.completedAt,
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(docRef, payload);
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date());
+    } catch (err) {
+      console.error('Error saving daily check-in to cloud:', err);
+      handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/dailyCheckIns/${entry.date}`);
+    }
+  };
+
+  const deleteDailyCheckInFromCloud = async (dateKey: string) => {
+    if (!user || !isValidDateKey(dateKey)) return;
+    try {
+      setSyncStatus('syncing');
+      await deleteDoc(doc(db, 'users', user.uid, 'dailyCheckIns', dateKey));
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date());
+    } catch (err) {
+      console.error('Error deleting daily check-in from cloud:', err);
+      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/dailyCheckIns/${dateKey}`);
+    }
+  };
+
+  const saveDailyGoalToCloud = async (goal: DailyGoal) => {
+    if (!user) return;
+    try {
+      setSyncStatus('syncing');
+      const clean = sanitizeDailyGoal(goal, goal.order);
+      const docRef = doc(db, 'users', user.uid, 'dailyGoals', clean.id);
+      await setDoc(docRef, {
+        id: clean.id,
+        userId: user.uid,
+        title: clean.title,
+        target: clean.target,
+        unit: clean.unit,
+        metric: clean.metric,
+        kind: clean.kind,
+        order: clean.order,
+        createdAt: clean.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date());
+    } catch (err) {
+      console.error('Error saving daily goal to cloud:', err);
+      handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/dailyGoals/${goal.id}`);
+    }
+  };
+
+  const deleteDailyGoalFromCloud = async (goalId: string) => {
+    if (!user) return;
+    const cleanId = String(goalId).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+    try {
+      setSyncStatus('syncing');
+      await deleteDoc(doc(db, 'users', user.uid, 'dailyGoals', cleanId));
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date());
+    } catch (err) {
+      console.error('Error deleting daily goal from cloud:', err);
+      handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/dailyGoals/${cleanId}`);
+    }
+  };
+
+  const saveAllDailyGoalsToCloud = async (goals: DailyGoal[]) => {
+    if (!user) return;
+    try {
+      setSyncStatus('syncing');
+      const batch = writeBatch(db);
+      const now = new Date().toISOString();
+      goals.slice(0, 40).forEach((g, idx) => {
+        const clean = sanitizeDailyGoal(g, idx);
+        const docRef = doc(db, 'users', user.uid, 'dailyGoals', clean.id);
+        batch.set(docRef, {
+          id: clean.id,
+          userId: user.uid,
+          title: clean.title,
+          target: clean.target,
+          unit: clean.unit,
+          metric: clean.metric,
+          kind: clean.kind,
+          order: idx,
+          createdAt: clean.createdAt || now,
+          updatedAt: now,
+        });
+      });
+      await batch.commit();
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date());
+    } catch (err) {
+      console.error('Error saving daily goals batch to cloud:', err);
+      handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/dailyGoals`);
+    }
+  };
+
   const syncNow = async () => {
     if (!user) return;
     setSyncStatus('syncing');
@@ -1613,6 +1843,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveRoadmapPathFocusToCloud,
         saveRoadmapPlanDataToCloud,
         saveCustomWorkoutToCloud,
+        saveDailyCheckInToCloud,
+        deleteDailyCheckInFromCloud,
+        saveDailyGoalToCloud,
+        deleteDailyGoalFromCloud,
+        saveAllDailyGoalsToCloud,
       }}
     >
       {children}
